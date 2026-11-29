@@ -33,20 +33,18 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ## Phase 3 — Self-Hosted Services
 
-### T-028 — Usenet `*arr` media automation stack (`SABnzbd`, `Prowlarr`, `Radarr`, `Sonarr`)
-- **Status**: `in-progress`
-- **Depends on**: `T-007`, `T-011`, `T-012`, `T-014`
-- **Goal**: Deploy the core native NixOS Usenet `*arr` stack (`SABnzbd`, `Prowlarr`, `Radarr`, `Sonarr`) behind Caddy HTTPS, sharing the `media` group for atomic moves from `/mnt/data/media/downloads` into `/mnt/data/media/{movies,shows}`, excluding transient downloads from SnapRAID, and backing up `*arr`/SABnzbd configs and SQLite databases offsite via `restic`.
+### T-029 — Media discovery & request UI (`Jellyseerr`)
+- **Status**: `ready`
+- **Depends on**: `T-014`, `T-028`
+- **Goal**: Deploy native `services.jellyseerr` behind Caddy HTTPS (`https://requests.<domain>`) integrated with Jellyfin, Radarr, and Sonarr so movies and TV shows can be browsed and requested from one Jellyfin-authenticated UI (including as an iOS PWA and optionally via Jellyfin web plugins).
 - **Scope**:
-  - Create `modules/services/arr.nix` and register it in `flake.nix`.
-  - Provision `/mnt/data/media/downloads/{incomplete,complete/{movies,shows}}` (`root:media`, `2770`) via `younix-arr-dirs.service`.
-  - Declaratively configure SABnzbd (Eweka server, categories `movies`/`shows`, `inet_exposure = 4`, `permissions = "770"`, `host_whitelist`) and pin all `*arr`/SABnzbd API keys via `sops-nix` (`secrets/secrets.yaml` under `arr.*`), keeping `Forms` login enabled.
-  - Exclude `/media/downloads/` from SnapRAID in `modules/storage.nix`.
-  - Add atomic SQLite snapshots (`/var/backup/arr`) and state directories for Radarr, Sonarr, Prowlarr, and SABnzbd to `modules/backups.nix`.
+  - Enable `services.jellyseerr` in `modules/services/arr.nix` (or `modules/services/jellyseerr.nix`), bound to loopback with systemd memory caps (`MemoryHigh`/`MemoryMax`) suitable for 8 GB RAM.
+  - Add Caddy reverse-proxy route `younix.proxy.routes.requests` (`https://requests.<domain>`, LAN + Tailscale only).
+  - Include Jellyseerr's NVMe state directory in `modules/backups.nix` (`restic` offsite backup, excluding logs/caches).
+  - Connect Jellyseerr to local Jellyfin (`http://127.0.0.1:8096`), Radarr (`http://127.0.0.1:7878`), and Sonarr (`http://127.0.0.1:8989`).
 - **Verification**:
-  - Push to `main` (or `testing-younix`) and run `sudo comin fetch` on `younix`.
-  - Confirm `sabnzbd`, `prowlarr`, `radarr`, and `sonarr` are `active (running)` and reachable at `https://{sabnzbd,prowlarr,radarr,sonarr}.<domain>`.
-  - Configure Eweka in SABnzbd, indexer(s) in Prowlarr, and root folders (`/mnt/data/media/movies`, `/mnt/data/media/shows`) in Radarr/Sonarr; verify an end-to-end test download moves cleanly into Jellyfin's library.
+  - Sign in to `https://requests.<domain>` with a Jellyfin account and confirm existing Jellyfin libraries show as available.
+  - Request a test movie or show and confirm it routes through Radarr/Sonarr → SABnzbd → Jellyfin cleanly.
 
 ### T-016 — Paperless-ngx document management
 - **Status**: `ready`
@@ -217,3 +215,8 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Status**: `done`
 - **Artifacts**: `.github/workflows/check.yml`, `.github/dependabot.yml`, `README.md`
 - **Summary**: Added GitHub Actions CI (`.github/workflows/check.yml`) using `cachix/install-nix-action@v32` to run fast `nix flake check` on pushes to `main`/`testing-younix` (ignoring docs-only changes) and full `nix build .#nixosConfigurations.younix.config.system.build.toplevel --no-link` on pull requests and manual `workflow_dispatch` runs. Added `.github/dependabot.yml` for weekly Monday `06:00` (`Europe/Zurich`) grouped PRs tracking `nix` (`flake.lock`) and `github-actions`. Verified green CI runs on `main` and end-to-end Dependabot PR validation (catching a `caddy.withPlugins` hash mismatch on a Caddy `2.11.9` bump before `comin` could pull it).
+
+### T-028 — Usenet `*arr` media automation stack (`SABnzbd`, `Prowlarr`, `Radarr`, `Sonarr`)
+- **Status**: `done`
+- **Artifacts**: `modules/services/arr.nix`, `modules/storage.nix`, `modules/backups.nix`, `flake.nix`, `secrets/secrets.yaml`, `README.md`
+- **Summary**: Deployed native `services.sabnzbd`, `services.prowlarr`, `services.radarr`, and `services.sonarr` bound to loopback behind Caddy HTTPS (`{sabnzbd,prowlarr,radarr,sonarr}.<domain>`, LAN + Tailscale only) with tightly scoped `allowUnfreePredicate` for `unrar`, `Forms` login enabled, shared `media` group (`UMask = 0007`, SABnzbd `permissions = "770"`, `younix-arr-dirs.service` provisioning `/mnt/data/media/downloads/{incomplete,complete/{movies,shows}}`), and cgroup memory caps. Configured SABnzbd declaratively (`Eweka`, `movies`/`shows` categories, `inet_exposure = 4`, `host_whitelist`, `allowConfigWrite = true`) and pinned all `*arr`/SABnzbd API keys + Eweka credentials via `sops-nix` (`secrets/secrets.yaml` under `arr.*`). Excluded `/media/downloads/` from SnapRAID in `modules/storage.nix` and added atomic online SQLite snapshots (`/var/backup/arr`) + state dirs to offsite `restic` backups in `modules/backups.nix`. Verified live end-to-end NZBgeek → Prowlarr → Radarr/Sonarr → SABnzbd (Eweka) → Jellyfin downloads and Helmarr iOS connectivity.
