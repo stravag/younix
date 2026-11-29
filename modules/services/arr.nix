@@ -198,7 +198,9 @@ in
     enable = true;
     group = "media";
     openFirewall = false;
-    allowConfigWrite = false;
+    # Keep sabnzbd.ini writable so SABnzbd doesn't warn "Cannot write to INI file"
+    # at runtime; NixOS's preStart still merges `settings` + `secretFiles` on every start.
+    allowConfigWrite = true;
 
     secretFiles = [
       config.sops.templates."sabnzbd-secrets.ini".path
