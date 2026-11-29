@@ -40,7 +40,7 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Scope**:
   - Create `modules/services/arr.nix` and register it in `flake.nix`.
   - Provision `/mnt/data/media/downloads/{incomplete,complete/{movies,shows}}` (`root:media`, `2770`) via `younix-arr-dirs.service`.
-  - Inject encrypted `caddy/domain` into SABnzbd `host_whitelist` via `sops.templates."sabnzbd-host.ini"` with `allowConfigWrite = true` for Web UI Eweka configuration.
+  - Declaratively configure SABnzbd (`allowConfigWrite = false`, Eweka server, categories `movies`/`shows`, `inet_exposure = 4`, `permissions = "770"`, `host_whitelist`) and pin all `*arr`/SABnzbd API keys via `sops-nix` (`secrets/secrets.yaml` under `arr.*`), keeping `Forms` login enabled.
   - Exclude `/media/downloads/` from SnapRAID in `modules/storage.nix`.
   - Add atomic SQLite snapshots (`/var/backup/arr`) and state directories for Radarr, Sonarr, Prowlarr, and SABnzbd to `modules/backups.nix`.
 - **Verification**:

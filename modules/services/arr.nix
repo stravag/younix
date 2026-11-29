@@ -46,18 +46,125 @@ in
   nixpkgs.config.allowUnfreePredicate = pkg:
     builtins.elem (lib.getName pkg) [ "unrar" ];
 
-  # Inject the encrypted Caddy base domain into SABnzbd's host_whitelist at
-  # runtime via sops-nix so https://sabnzbd.<domain> works immediately without
-  # committing personal domain names to this public repository.
-  sops.templates."sabnzbd-host.ini" = {
-    owner = config.services.sabnzbd.user;
-    group = config.services.sabnzbd.group;
-    mode = "0400";
-    restartUnits = [ "sabnzbd.service" ];
-    content = ''
-      [misc]
-      host_whitelist = sabnzbd.${config.sops.placeholder."caddy/domain"}, younix.local, localhost, 127.0.0.1
-    '';
+  # ---------------------------------------------------------------------------
+  # Encrypted secrets (`secrets/secrets.yaml` under `arr.*`)
+  #
+  # Pins all *arr/SABnzbd API keys and Eweka credentials declaratively via
+  # sops-nix so keys survive rebuilds/reinstalls without re-pairing clients.
+  # ---------------------------------------------------------------------------
+  sops.secrets = {
+    "arr/radarr_api_key" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "radarr.service" ];
+    };
+    "arr/sonarr_api_key" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "sonarr.service" ];
+    };
+    "arr/prowlarr_api_key" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "prowlarr.service" ];
+    };
+    "arr/sabnzbd_api_key" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "sabnzbd.service" ];
+    };
+    "arr/sabnzbd_nzb_key" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "sabnzbd.service" ];
+    };
+    "arr/eweka_username" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "sabnzbd.service" ];
+    };
+    "arr/eweka_password" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "sabnzbd.service" ];
+    };
+  };
+
+  sops.templates = {
+    # Merged into sabnzbd.ini at startup via `services.sabnzbd.secretFiles`
+    "sabnzbd-secrets.ini" = {
+      owner = config.services.sabnzbd.user;
+      group = config.services.sabnzbd.group;
+      mode = "0400";
+      restartUnits = [ "sabnzbd.service" ];
+      content = ''
+        [misc]
+        host_whitelist = sabnzbd.${config.sops.placeholder."caddy/domain"}, younix.local, localhost, 127.0.0.1
+        api_key = ${config.sops.placeholder."arr/sabnzbd_api_key"}
+        nzb_key = ${config.sops.placeholder."arr/sabnzbd_nzb_key"}
+
+        [servers]
+        [[news.eweka.nl]]
+        name = news.eweka.nl
+        displayname = Eweka
+        host = news.eweka.nl
+        port = 563
+        username = ${config.sops.placeholder."arr/eweka_username"}
+        password = ${config.sops.placeholder."arr/eweka_password"}
+        connections = 20
+        ssl = 1
+        ssl_verify = 2
+        ssl_ciphers = ""
+        enable = 1
+        required = 0
+        optional = 0
+        retention = 0
+        expire_date = ""
+        quota = ""
+        usage_at_start = 0
+        priority = 0
+        notes = ""
+      '';
+    };
+
+    # Systemd EnvironmentFiles (read by root before dropping privileges, so
+    # they work uniformly for static users and Prowlarr's DynamicUser).
+    "radarr.env" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "radarr.service" ];
+      content = ''
+        RADARR__AUTH__APIKEY=${config.sops.placeholder."arr/radarr_api_key"}
+      '';
+    };
+
+    "sonarr.env" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "sonarr.service" ];
+      content = ''
+        SONARR__AUTH__APIKEY=${config.sops.placeholder."arr/sonarr_api_key"}
+      '';
+    };
+
+    "prowlarr.env" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "prowlarr.service" ];
+      content = ''
+        PROWLARR__AUTH__APIKEY=${config.sops.placeholder."arr/prowlarr_api_key"}
+      '';
+    };
   };
 
   # Provision /mnt/data/media/downloads/{incomplete,complete/{movies,shows}} on boot
@@ -85,19 +192,16 @@ in
   };
 
   # ---------------------------------------------------------------------------
-  # 1. SABnzbd — Usenet download client (Eweka configured via Web UI)
+  # 1. SABnzbd — 100% declarative Usenet download client (Eweka via sops-nix)
   # ---------------------------------------------------------------------------
   services.sabnzbd = {
     enable = true;
     group = "media";
     openFirewall = false;
-
-    # Allow persisting Usenet server (Eweka), API keys, and categories configured
-    # through the Web UI while still merging declarative defaults + host_whitelist.
-    allowConfigWrite = true;
+    allowConfigWrite = false;
 
     secretFiles = [
-      config.sops.templates."sabnzbd-host.ini".path
+      config.sops.templates."sabnzbd-secrets.ini".path
     ];
 
     settings = {
@@ -109,6 +213,36 @@ in
         # Match Samba's group-writable model for /mnt/data/media: SABnzbd
         # applies this mode to folders (770) and strips the execute bit on files (660).
         permissions = "770";
+        # Allow Full Web UI + API access via the LAN + Tailscale Caddy reverse proxy
+        # (SABnzbd treats Tailscale 100.64.x.x IPs as external).
+        inet_exposure = 4;
+      };
+
+      categories = {
+        "*" = {
+          name = "*";
+          order = 0;
+          pp = "3";
+          script = "None";
+          dir = "";
+          priority = 0;
+        };
+        movies = {
+          name = "movies";
+          order = 1;
+          pp = "";
+          script = "Default";
+          dir = "movies";
+          priority = -100;
+        };
+        shows = {
+          name = "shows";
+          order = 2;
+          pp = "";
+          script = "Default";
+          dir = "shows";
+          priority = -100;
+        };
       };
     };
   };
@@ -145,10 +279,16 @@ in
         bindaddress = "127.0.0.1";
         port = 9696;
       };
+      auth = {
+        method = "Forms";
+        required = "Enabled";
+      };
+      log.analyticsEnabled = false;
     };
   };
 
   systemd.services.prowlarr.serviceConfig = {
+    EnvironmentFile = [ config.sops.templates."prowlarr.env".path ];
     MemoryHigh = "256M";
     MemoryMax = "512M";
   };
@@ -165,6 +305,11 @@ in
         bindaddress = "127.0.0.1";
         port = 7878;
       };
+      auth = {
+        method = "Forms";
+        required = "Enabled";
+      };
+      log.analyticsEnabled = false;
     };
   };
 
@@ -180,6 +325,7 @@ in
       "younix-arr-dirs.service"
     ];
     serviceConfig = {
+      EnvironmentFile = [ config.sops.templates."radarr.env".path ];
       UMask = lib.mkForce "0007";
       MemoryHigh = "384M";
       MemoryMax = "768M";
@@ -198,6 +344,11 @@ in
         bindaddress = "127.0.0.1";
         port = 8989;
       };
+      auth = {
+        method = "Forms";
+        required = "Enabled";
+      };
+      log.analyticsEnabled = false;
     };
   };
 
@@ -213,6 +364,7 @@ in
       "younix-arr-dirs.service"
     ];
     serviceConfig = {
+      EnvironmentFile = [ config.sops.templates."sonarr.env".path ];
       UMask = lib.mkForce "0007";
       MemoryHigh = "384M";
       MemoryMax = "768M";
