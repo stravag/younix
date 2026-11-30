@@ -655,9 +655,16 @@ sudo intel_gpu_top
 ## 11. Immich Photo & Video Server
 
 `modules/services/immich.nix` deploys Immich natively (pulled from `nixpkgs-unstable` for current v3.x releases while
-the base OS stays on stable `nixos-26.05`) behind Caddy HTTPS (`https://photos.<your-delegated-subdomain>`,
-Tailscale-only) with a hybrid storage layout and Intel QuickSync hardware video transcoding:
+the base OS stays on stable `nixos-26.11`) behind Caddy HTTPS (`https://photos.<your-delegated-subdomain>`,
+LAN + Tailscale) with a hybrid storage layout, declarative `services.immich.settings`, and Intel QuickSync hardware video transcoding:
 
+- **Declarative system settings (`services.immich.settings`):** System settings are version-controlled in
+  `modules/services/immich.nix` (rendering **Administration → Settings** read-only in the Web UI). This enforces Intel
+  QuickSync (`qsv` on `/dev/dri/renderD128` + hardware decode), Storage Template (`{{y}}/{{MM}}/{{dd}}/{{filename}}`),
+  ML (`clip` & `facialRecognition` enabled, `ocr` disabled), tuned job concurrency for the Pentium Gold 8505, and
+  nightly schedules (`03:05` DB dump, `03:10` External Library scan) aligned with the `03:00–04:00` backup/SnapRAID
+  window so sleeping HDDs wake once per night. Edit `modules/services/immich.nix` rather than the Web UI to change any
+  system setting.
 - **Hybrid storage layout:**
     - `/mnt/data/photos` — Clean, human-organized **Family Album** managed via Samba (`modules/samba.nix`), exposed
       strictly **read-only** (`ReadOnlyPaths`) to `immich-server` (via the `photos` Unix group) for indexing as an
@@ -673,41 +680,31 @@ Tailscale-only) with a hybrid storage layout and Intel QuickSync hardware video 
 - **Hardware acceleration:** `/dev/dri/renderD128` is exposed via `services.immich.accelerationDevices` + `video`/
   `render` group memberships and `LIBVA_DRIVER_NAME=iHD`.
 - **Resource isolation:** Both `immich-server` (`Nice=10`, `CPUQuota=400%`, `MemoryHigh=2500M`, `MemoryMax=3500M`,
-  `OOMScoreAdjust=300`) and `immich-machine-learning` (`Nice=15`, `IOSchedulingClass=idle`, `CPUQuota=300%`,
-  `MemoryHigh=2G`, `MemoryMax=3G`, `OOMScoreAdjust=500`) are cgroup-bounded alongside `zramSwap` (`zstd`, 50% RAM) so
+  `OOMScoreAdjust=300`) and `immich-machine-learning` (`Nice=15`, `IOSchedulingClass=idle`, `CPUQuota=150%`,
+  `MemoryHigh=3G`, `MemoryMax=4G`, `OOMScoreAdjust=500`) are cgroup-bounded alongside `zramSwap` (`zstd`, 50% RAM) so
   bulk imports never starve SSH or OOM-kill Jellyfin.
 - **Mount safety:** `younix-immich-dirs.service` creates directories and `.immich` sentinel files only when `/mnt/data`
   is mounted, and `immich-server.service` uses `ConditionPathIsMountPoint=/mnt/data` so a degraded HDD array never
   writes uploads to the root NVMe.
 
-### One-Time First-Run Setup (Family Album + Private Albums)
+### One-Time First-Run Setup (Users & Family Album)
 
-1. **Create your admin account:** Open `https://photos.<your-delegated-subdomain>` from a Tailscale-connected device and
-   register your personal admin account (e.g., Ranil).
-2. **Enable Intel QuickSync transcoding:** Under **Administration → Settings → Video Transcoding Settings**, select
-   **Hardware Acceleration: Quick Sync** (device `/dev/dri/renderD128`) and enable hardware decoding.
-3. **Enable Storage 
+*(System settings—QuickSync QSV, Storage Template, ML, and nightly cron schedules—are already applied automatically by `services.immich.settings`.)*
 
-
-
-late (recommended):** Under **Administration → Settings → Storage Template**, enable a clean
-   human-readable layout (e.g., `{{y}}/{{y}}-{{MM}}-{{dd}}/{{filename}}`) so uploaded originals under
-   `/mnt/data/immich/library/` remain easy to browse and back up.
-4. **Align nightly jobs with SnapRAID (`04:00`):** Under **Administration → Settings → Backup Settings** and
-   **Library**, schedule daily DB backups and external library scans around `03:00–03:30` so array HDDs wake once per
-   night.
-5. **Wire up the shared Family Album (`/mnt/data/photos`):**
+1. **Create your admin account:** Open `https://photos.<your-delegated-subdomain>` and register your personal admin
+   account (e.g., Ranil).
+2. **Wire up the shared Family Album (`/mnt/data/photos`):**
     - Under **Administration → Users**, create a dedicated **`family`** account (plus personal accounts for any other
       family members).
     - Under **Administration → External Libraries**, create an external library owned by **`family`** with import path
-      **`/mnt/data/photos`**, and trigger an initial scan.
+      **`/mnt/data/photos`**, add RAW/clutter exclusion patterns (`**/*.nef`, `**/*.dng`, `**/*.cr2`, `**/*.psd`,
+      `**/Unsorted/**`, `**/._*`, `**/.DS_Store`), and trigger an initial scan.
     - Sign in once as **`family`**, open **Account Settings → Sharing (Partner Sharing)**, and share with your personal
       account and each family member's account.
     - In each family member's personal account (**Account Settings → Sharing**), turn on **"Show in timeline"** for
       **`family`**.
-    - **Result:** Everyone sees the shared `/mnt/data/photos` family album in their timeline (add new family archive
-      photos anytime via the `photos` Samba share), while every user's own account & mobile backups stay private by
-      default (and anyone can use collaborative **Shared Albums** to share phone photos with the family).
+    - **Result:** Everyone sees the shared `/mnt/data/photos` family album in their timeline (or can log into `family`
+      directly for full People/Folders views), while every user's own account & mobile backups stay private by default.
 
 ### Diagnostics & Verification
 

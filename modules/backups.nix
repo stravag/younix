@@ -276,6 +276,9 @@ in
       "/var/lib/private/prowlarr/*.db-shm"
       "/var/lib/sabnzbd/logs"
 
+      # Regenerable Paperless-ngx logs
+      "/var/lib/paperless/log"
+
       # macOS Finder / SMB metadata clutter & partial sync files
       ".DS_Store"
       "._*"

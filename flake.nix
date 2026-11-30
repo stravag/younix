@@ -42,6 +42,7 @@
           ./modules/services/immich.nix
           ./modules/services/beszel.nix
           ./modules/services/filebrowser.nix
+          ./modules/services/paperless.nix
         ];
       };
     };
