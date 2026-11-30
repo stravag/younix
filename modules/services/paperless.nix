@@ -195,6 +195,9 @@ in
     requires = [ "postgresql.service" ];
     unitConfig.ConditionPathIsMountPoint = "/mnt/data";
     serviceConfig = {
+      # PrivateUsers=true only maps User=/Group= into the user namespace, so
+      # files owned by `ranil:inbox` (0660) appear as `nobody:nogroup`.
+      PrivateUsers = lib.mkForce false;
       SupplementaryGroups = [ "inbox" ];
       MemoryHigh = "512M";
       MemoryMax = "768M";
@@ -215,6 +218,7 @@ in
     requires = [ "postgresql.service" ];
     unitConfig.ConditionPathIsMountPoint = "/mnt/data";
     serviceConfig = {
+      PrivateUsers = lib.mkForce false;
       SupplementaryGroups = [ "inbox" ];
       Nice = 10;
       IOSchedulingClass = "best-effort";
@@ -241,6 +245,7 @@ in
     requires = [ "postgresql.service" ];
     unitConfig.ConditionPathIsMountPoint = "/mnt/data";
     serviceConfig = {
+      PrivateUsers = lib.mkForce false;
       SupplementaryGroups = [ "inbox" ];
       MemoryHigh = "256M";
       MemoryMax = "384M";
