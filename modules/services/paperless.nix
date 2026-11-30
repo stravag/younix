@@ -141,19 +141,9 @@ in
       PAPERLESS_TASK_WORKERS = 1;
       PAPERLESS_THREADS_PER_WORKER = 2;
 
-      # Samba / macOS Finder-friendly consumption inbox.
+      # Samba / macOS Finder-friendly consumption inbox (rely on Paperless-ngx
+      # v3.5+'s built-in ignore patterns for .DS_Store / macOS clutter).
       PAPERLESS_CONSUMER_RECURSIVE = true;
-      PAPERLESS_CONSUMER_IGNORE_PATTERNS = builtins.toJSON [
-        ".DS_Store"
-        ".DS_STORE"
-        "._*"
-        ".stfolder/*"
-        ".stversions/*"
-        ".localized/*"
-        "desktop.ini"
-        "@eaDir/*"
-        "Thumbs.db"
-      ];
 
       # Align HDD-touching periodic maintenance tasks with the nightly
       # 03:00-04:00 backup/SnapRAID window so sleeping HDDs wake once per night.
