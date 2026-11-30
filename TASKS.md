@@ -58,19 +58,6 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Verification**:
   - Drop a test PDF into the Samba inbox from macOS; confirm Paperless ingests, OCRs, indexes, and stores it under `/mnt/data/documents`.
 
-### T-024 — Declarative Immich configuration (`services.immich.settings`)
-- **Status**: `in-progress`
-- **Depends on**: `T-015`
-- **Goal**: Migrate Immich from UI-managed settings (`services.immich.settings = null`) to a declarative `services.immich.settings` configuration in `modules/services/immich.nix` so ML (OCR disabled, Smart Search & Face Recognition enabled), Intel QuickSync QSV transcoding, storage template, and job concurrency are version-controlled in Git.
-- **Scope**:
-  - Export the current live Immich config from PostgreSQL on `younix` (`SELECT value FROM system_metadata WHERE key = 'system-config';`) so no existing UI settings are lost.
-  - Ensure no personal domains, passwords, or tokens are committed to the public repo (use `sops-nix` / `._secret` if any secret fields are needed).
-  - Replace `settings = null;` in `modules/services/immich.nix` with declarative `services.immich.settings` (including `machineLearning.ocr.enabled = false`, QSV transcoding, and tuned job concurrency).
-  - Note in `docs/runbook.md` that Immich Admin Settings are managed declaratively in Nix (read-only in the Web UI).
-- **Verification**:
-  - Deploy via `comin` and confirm `immich-server` starts cleanly with no config schema errors.
-  - Verify in Immich's Admin Settings UI that QuickSync QSV, Smart Search, Facial Recognition, and OCR=disabled reflect the Nix config (and show as read-only).
-
 ---
 
 ## Phase 4 — Backups, Observability & CI
@@ -220,3 +207,8 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Status**: `done`
 - **Artifacts**: `modules/services/arr.nix`, `modules/storage.nix`, `modules/backups.nix`, `flake.nix`, `secrets/secrets.yaml`, `README.md`
 - **Summary**: Deployed native `services.sabnzbd`, `services.prowlarr`, `services.radarr`, and `services.sonarr` bound to loopback behind Caddy HTTPS (`{sabnzbd,prowlarr,radarr,sonarr}.<domain>`, LAN + Tailscale only) with tightly scoped `allowUnfreePredicate` for `unrar`, `Forms` login enabled, shared `media` group (`UMask = 0007`, SABnzbd `permissions = "770"`, `younix-arr-dirs.service` provisioning `/mnt/data/media/downloads/{incomplete,complete/{movies,shows}}`), and cgroup memory caps. Configured SABnzbd declaratively (`Eweka`, `movies`/`shows` categories, `inet_exposure = 4`, `host_whitelist`, `allowConfigWrite = true`) and pinned all `*arr`/SABnzbd API keys + Eweka credentials via `sops-nix` (`secrets/secrets.yaml` under `arr.*`). Excluded `/media/downloads/` from SnapRAID in `modules/storage.nix` and added atomic online SQLite snapshots (`/var/backup/arr`) + state dirs to offsite `restic` backups in `modules/backups.nix`. Verified live end-to-end NZBgeek → Prowlarr → Radarr/Sonarr → SABnzbd (Eweka) → Jellyfin downloads and Helmarr iOS connectivity.
+
+### T-024 — Declarative Immich configuration (`services.immich.settings`)
+- **Status**: `done`
+- **Artifacts**: `modules/services/immich.nix`, `docs/runbook.md`, `README.md`
+- **Summary**: Exported live Immich `system-config` from PostgreSQL and migrated `modules/services/immich.nix` from `settings = null` to declarative `services.immich.settings` (zero secrets/domains in Git). Configured Intel QuickSync QSV hardware video transcoding & decoding (`ffmpeg.accel = "qsv"`, `/dev/dri/renderD128`), `storageTemplate` (`{{y}}/{{MM}}/{{dd}}/{{filename}}`), ML (`clip`, `facialRecognition`, and `duplicateDetection` enabled; `ocr` disabled to avoid OpenVINO dynamic-shape memory bloat), Pentium Gold 8505-tuned job concurrency, `newVersionCheck.enabled = false`, and nightly DB dump (`03:05`) + External Library scan (`03:10`) aligned with the `03:00–04:00` backup/SnapRAID window so sleeping HDDs wake once per night. Verified clean `comin` deployment and `immich-server` v3.4.2 startup on `younix`.
