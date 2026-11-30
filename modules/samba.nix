@@ -18,7 +18,7 @@ let
   # ---------------------------------------------------------------------------
   sambaUsers = {
     ranil = {
-      shares = [ "media" "photos" "share" ];
+      shares = [ "media" "photos" "share" "inbox" ];
       personalShare = false;
     };
     # Example:
@@ -47,6 +47,10 @@ let
     share = {
       path = "/mnt/data/share";
       comment = "Arbitrary stuff";
+    };
+    inbox = {
+      path = "/var/lib/paperless-inbox/consume";
+      comment = "Paperless-ngx document inbox";
     };
   };
 
