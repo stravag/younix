@@ -128,9 +128,9 @@ in
       PAPERLESS_TIME_ZONE = "Europe/Zurich";
       PAPERLESS_ENABLE_UPDATE_CHECK = false;
 
-      # OCR: English + German; skip already-searchable PDFs to preserve crisp text.
+      # OCR: English + German; auto-detects already-searchable PDFs to preserve crisp text.
       PAPERLESS_OCR_LANGUAGE = "eng+deu";
-      PAPERLESS_OCR_MODE = "skip";
+      PAPERLESS_OCR_MODE = "auto";
       PAPERLESS_OCR_USER_ARGS = builtins.toJSON {
         continue_on_soft_render_error = true;
       };
@@ -195,6 +195,7 @@ in
     requires = [ "postgresql.service" ];
     unitConfig.ConditionPathIsMountPoint = "/mnt/data";
     serviceConfig = {
+      SupplementaryGroups = [ "inbox" ];
       MemoryHigh = "512M";
       MemoryMax = "768M";
       OOMScoreAdjust = 200;
@@ -214,6 +215,7 @@ in
     requires = [ "postgresql.service" ];
     unitConfig.ConditionPathIsMountPoint = "/mnt/data";
     serviceConfig = {
+      SupplementaryGroups = [ "inbox" ];
       Nice = 10;
       IOSchedulingClass = "best-effort";
       IOSchedulingPriority = 7;
@@ -239,6 +241,7 @@ in
     requires = [ "postgresql.service" ];
     unitConfig.ConditionPathIsMountPoint = "/mnt/data";
     serviceConfig = {
+      SupplementaryGroups = [ "inbox" ];
       MemoryHigh = "256M";
       MemoryMax = "384M";
       OOMScoreAdjust = 300;
