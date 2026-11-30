@@ -49,9 +49,9 @@ let
   '';
 in
 {
-  # Pull the Immich module & packages from nixpkgs-unstable so Immich runs a
-  # supported v3.x release (26.05's immich-2.7.5 is EOL/insecure) while the
-  # rest of younix remains on stable nixos-26.05.
+  # Pull the Immich module & packages from nixpkgs-unstable so Immich tracks
+  # fast-moving v3.x releases & mobile app updates while the base OS stays on
+  # stable nixos-26.11.
   disabledModules = [ "services/web-apps/immich.nix" ];
   imports = [ "${inputs.nixpkgs-unstable}/nixos/modules/services/web-apps/immich.nix" ];
 
@@ -98,7 +98,7 @@ in
     # (lifts systemd PrivateDevices for /dev/dri/renderD128).
     accelerationDevices = [ "/dev/dri/renderD128" ];
 
-    # Native ML microservice (CLIP smart search, facial recognition, OCR) on NVMe.
+    # Native ML microservice (CLIP smart search & facial recognition; OCR disabled below) on NVMe.
     # Limit concurrency and give Gunicorn headroom so bulk jobs finish quietly
     # without spiking the Pentium Gold 8505 into 90C+ turbo / full-speed fan ramps.
     machine-learning = {
@@ -112,9 +112,64 @@ in
       };
     };
 
-    # Leave Immich system settings editable via the Admin Web UI (QuickSync QSV,
-    # storage template, external libraries, backup schedule, etc.).
-    settings = null;
+    # Declarative Immich system configuration (generates IMMICH_CONFIG_FILE and
+    # locks Admin System Settings read-only in the Web UI; edit here in Git).
+    settings = {
+      newVersionCheck.enabled = false;
+
+      storageTemplate = {
+        enabled = true;
+        hashVerificationEnabled = true;
+        template = "{{y}}/{{MM}}/{{dd}}/{{filename}}";
+      };
+
+      # Intel Alder Lake QuickSync (QSV) hardware video transcoding & decoding.
+      ffmpeg = {
+        accel = "qsv";
+        accelDecode = true;
+        preferredHwDevice = "/dev/dri/renderD128";
+      };
+
+      # Enable CLIP Smart Search & Facial Recognition; keep OCR disabled to avoid
+      # OpenVINO PP-OCRv5 dynamic-shape memory bloat on 8 GB RAM.
+      machineLearning = {
+        enabled = true;
+        clip.enabled = true;
+        duplicateDetection.enabled = true;
+        facialRecognition.enabled = true;
+        ocr.enabled = false;
+      };
+
+      # Concurrency tuned for Pentium Gold 8505 (5C/6T) + 8 GB RAM so imports
+      # stay responsive and quiet without starving interactive services.
+      job = {
+        backgroundTask.concurrency = 3;
+        faceDetection.concurrency = 1;
+        library.concurrency = 3;
+        metadataExtraction.concurrency = 3;
+        migration.concurrency = 3;
+        search.concurrency = 2;
+        sidecar.concurrency = 2;
+        smartSearch.concurrency = 1;
+        thumbnailGeneration.concurrency = 2;
+        videoConversion.concurrency = 1;
+      };
+
+      # Align Immich's DB dump (03:05) and External Library scan (03:10) with the
+      # nightly 03:00-04:00 backup/SnapRAID window so sleeping HDDs wake once per night.
+      backup.database = {
+        enabled = true;
+        cronExpression = "5 3 * * *";
+      };
+
+      library = {
+        scan = {
+          enabled = true;
+          cronExpression = "10 3 * * *";
+        };
+        watch.enabled = false;
+      };
+    };
 
     # Ensure VA-API/oneVPL unambiguously select Intel iHD inside immich-server.
     environment = {

@@ -59,7 +59,7 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
   - Drop a test PDF into the Samba inbox from macOS; confirm Paperless ingests, OCRs, indexes, and stores it under `/mnt/data/documents`.
 
 ### T-024 — Declarative Immich configuration (`services.immich.settings`)
-- **Status**: `ready`
+- **Status**: `in-progress`
 - **Depends on**: `T-015`
 - **Goal**: Migrate Immich from UI-managed settings (`services.immich.settings = null`) to a declarative `services.immich.settings` configuration in `modules/services/immich.nix` so ML (OCR disabled, Smart Search & Face Recognition enabled), Intel QuickSync QSV transcoding, storage template, and job concurrency are version-controlled in Git.
 - **Scope**:
