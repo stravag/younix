@@ -31,23 +31,6 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ---
 
-## Phase 3 — Self-Hosted Services
-
-### T-029 — Media discovery & request UI (`Seerr`)
-- **Status**: `in-progress`
-- **Depends on**: `T-014`, `T-028`
-- **Goal**: Deploy native `services.seerr` (the unified successor to Jellyseerr/Overseerr) behind Caddy HTTPS (`https://requests.<domain>`) integrated with Jellyfin, Radarr, and Sonarr so movies and TV shows can be browsed and requested from one Jellyfin-authenticated UI.
-- **Scope**:
-  - Enable `services.seerr` in `modules/services/arr.nix`, bound to `127.0.0.1:5055` with systemd memory caps (`MemoryHigh=384M`, `MemoryMax=768M`).
-  - Add Caddy reverse-proxy route `younix.proxy.routes.requests` (`https://requests.<domain>`, LAN + Tailscale only).
-  - Add atomic SQLite snapshot (`/var/backup/seerr`) and `services.seerr.configDir` to `modules/backups.nix` (`restic` offsite backup, excluding logs/caches/live `.sqlite3*`).
-  - Connect Seerr to local Jellyfin (`http://127.0.0.1:8096`), Radarr (`http://127.0.0.1:7878`), and Sonarr (`http://127.0.0.1:8989`).
-- **Verification**:
-  - Sign in to `https://requests.<domain>` with a Jellyfin account and confirm existing Jellyfin libraries show as available.
-  - Request a test movie or show and confirm it routes through Radarr/Sonarr → SABnzbd → Jellyfin cleanly.
-
----
-
 ## Phase 4 — Backups, Observability & CI
 
 ### T-021 — Backup & restore drill + simplified emergency runbook
@@ -195,6 +178,11 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Status**: `done`
 - **Artifacts**: `modules/services/arr.nix`, `modules/storage.nix`, `modules/backups.nix`, `flake.nix`, `secrets/secrets.yaml`, `README.md`
 - **Summary**: Deployed native `services.sabnzbd`, `services.prowlarr`, `services.radarr`, and `services.sonarr` bound to loopback behind Caddy HTTPS (`{sabnzbd,prowlarr,radarr,sonarr}.<domain>`, LAN + Tailscale only) with tightly scoped `allowUnfreePredicate` for `unrar`, `Forms` login enabled, shared `media` group (`UMask = 0007`, SABnzbd `permissions = "770"`, `younix-arr-dirs.service` provisioning `/mnt/data/media/downloads/{incomplete,complete/{movies,shows}}`), and cgroup memory caps. Configured SABnzbd declaratively (`Eweka`, `movies`/`shows` categories, `inet_exposure = 4`, `host_whitelist`, `allowConfigWrite = true`) and pinned all `*arr`/SABnzbd API keys + Eweka credentials via `sops-nix` (`secrets/secrets.yaml` under `arr.*`). Excluded `/media/downloads/` from SnapRAID in `modules/storage.nix` and added atomic online SQLite snapshots (`/var/backup/arr`) + state dirs to offsite `restic` backups in `modules/backups.nix`. Verified live end-to-end NZBgeek → Prowlarr → Radarr/Sonarr → SABnzbd (Eweka) → Jellyfin downloads and Helmarr iOS connectivity.
+
+### T-029 — Media discovery & request UI (`Seerr`)
+- **Status**: `done`
+- **Artifacts**: `modules/services/arr.nix`, `modules/backups.nix`, `README.md`
+- **Summary**: Deployed native `services.seerr` (the unified successor to Jellyseerr/Overseerr) bound to `127.0.0.1:5055` with systemd memory caps (`MemoryHigh=384M`, `MemoryMax=768M`) behind Caddy HTTPS (`https://requests.<domain>`, LAN + Tailscale only). Added atomic online SQLite snapshots (`/var/backup/seerr`) and `services.seerr.configDir` to offsite `restic` backups in `modules/backups.nix` (excluding logs, caches, and live `.sqlite3*` files). Verified live Jellyfin sign-in and end-to-end Seerr → Sonarr/Radarr → SABnzbd → Jellyfin requests.
 
 ### T-024 — Declarative Immich configuration (`services.immich.settings`)
 - **Status**: `done`

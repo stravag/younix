@@ -245,6 +245,14 @@ in
           dir = "shows";
           priority = -100;
         };
+        tv = {
+          name = "tv";
+          order = 3;
+          pp = "";
+          script = "Default";
+          dir = "shows";
+          priority = -100;
+        };
       };
     };
   };
