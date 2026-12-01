@@ -5,6 +5,7 @@ let
   hddPgBackupDir = "/mnt/data/backups/postgres";
   nvmeJellyfinBackupDir = "/var/backup/jellyfin";
   nvmeArrBackupDir = "/var/backup/arr";
+  nvmeSeerrBackupDir = "/var/backup/seerr";
 
   hasArrSqliteServices =
     config.services.radarr.enable
@@ -126,6 +127,21 @@ let
         done
       fi
     '') arrSqliteSources}
+
+    ${lib.optionalString config.services.seerr.enable ''
+      if [ -d ${lib.escapeShellArg "${config.services.seerr.configDir}/db"} ]; then
+        ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root ${lib.escapeShellArg nvmeSeerrBackupDir}
+        shopt -s nullglob
+        for db in ${lib.escapeShellArg "${config.services.seerr.configDir}/db"}/*.sqlite3; do
+          name="$(${pkgs.coreutils}/bin/basename "$db")"
+          tmp="${nvmeSeerrBackupDir}/.''${name}.tmp"
+          ${pkgs.coreutils}/bin/rm -f "$tmp"
+          ${pkgs.sqlite}/bin/sqlite3 -cmd ".timeout 30000" "$db" ".backup '$tmp'"
+          ${pkgs.coreutils}/bin/chmod 0600 "$tmp"
+          ${pkgs.coreutils}/bin/mv -f "$tmp" "${nvmeSeerrBackupDir}/$name"
+        done
+      fi
+    ''}
   '';
 in
 {
@@ -238,6 +254,10 @@ in
       ++ lib.optional config.services.sonarr.enable config.services.sonarr.dataDir
       ++ lib.optional config.services.prowlarr.enable "/var/lib/private/prowlarr"
       ++ lib.optional config.services.sabnzbd.enable config.services.sabnzbd.stateDir
+      ++ lib.optionals config.services.seerr.enable [
+        nvmeSeerrBackupDir
+        config.services.seerr.configDir
+      ]
       ++ lib.optional config.services.paperless.enable config.services.paperless.dataDir;
 
     exclude = [
@@ -275,6 +295,11 @@ in
       "/var/lib/private/prowlarr/*.db-wal"
       "/var/lib/private/prowlarr/*.db-shm"
       "/var/lib/sabnzbd/logs"
+      "/var/lib/private/seerr/logs"
+      "/var/lib/private/seerr/cache"
+      "/var/lib/private/seerr/db/*.sqlite3"
+      "/var/lib/private/seerr/db/*.sqlite3-wal"
+      "/var/lib/private/seerr/db/*.sqlite3-shm"
 
       # Regenerable Paperless-ngx logs
       "/var/lib/paperless/log"

@@ -374,12 +374,41 @@ in
   };
 
   # ---------------------------------------------------------------------------
-  # 5. Caddy HTTPS reverse-proxy routes (LAN + tailscale0, zero public ports)
+  # 5. Seerr — Media discovery & request UI (Jellyfin + Radarr + Sonarr)
+  # ---------------------------------------------------------------------------
+  services.seerr = {
+    enable = true;
+    openFirewall = false;
+  };
+
+  systemd.services.seerr = {
+    after = [
+      "jellyfin.service"
+      "radarr.service"
+      "sonarr.service"
+    ];
+    wants = [
+      "jellyfin.service"
+      "radarr.service"
+      "sonarr.service"
+    ];
+    environment = {
+      HOST = "127.0.0.1";
+    };
+    serviceConfig = {
+      MemoryHigh = "384M";
+      MemoryMax = "768M";
+    };
+  };
+
+  # ---------------------------------------------------------------------------
+  # 6. Caddy HTTPS reverse-proxy routes (LAN + tailscale0, zero public ports)
   # ---------------------------------------------------------------------------
   younix.proxy.routes = {
     sabnzbd.upstream = "127.0.0.1:8080";
     prowlarr.upstream = "127.0.0.1:9696";
     radarr.upstream = "127.0.0.1:7878";
     sonarr.upstream = "127.0.0.1:8989";
+    requests.upstream = "127.0.0.1:5055";
   };
 }

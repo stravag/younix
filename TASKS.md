@@ -33,15 +33,15 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ## Phase 3 — Self-Hosted Services
 
-### T-029 — Media discovery & request UI (`Jellyseerr`)
-- **Status**: `ready`
+### T-029 — Media discovery & request UI (`Seerr`)
+- **Status**: `in-progress`
 - **Depends on**: `T-014`, `T-028`
-- **Goal**: Deploy native `services.jellyseerr` behind Caddy HTTPS (`https://requests.<domain>`) integrated with Jellyfin, Radarr, and Sonarr so movies and TV shows can be browsed and requested from one Jellyfin-authenticated UI (including as an iOS PWA and optionally via Jellyfin web plugins).
+- **Goal**: Deploy native `services.seerr` (the unified successor to Jellyseerr/Overseerr) behind Caddy HTTPS (`https://requests.<domain>`) integrated with Jellyfin, Radarr, and Sonarr so movies and TV shows can be browsed and requested from one Jellyfin-authenticated UI.
 - **Scope**:
-  - Enable `services.jellyseerr` in `modules/services/arr.nix` (or `modules/services/jellyseerr.nix`), bound to loopback with systemd memory caps (`MemoryHigh`/`MemoryMax`) suitable for 8 GB RAM.
+  - Enable `services.seerr` in `modules/services/arr.nix`, bound to `127.0.0.1:5055` with systemd memory caps (`MemoryHigh=384M`, `MemoryMax=768M`).
   - Add Caddy reverse-proxy route `younix.proxy.routes.requests` (`https://requests.<domain>`, LAN + Tailscale only).
-  - Include Jellyseerr's NVMe state directory in `modules/backups.nix` (`restic` offsite backup, excluding logs/caches).
-  - Connect Jellyseerr to local Jellyfin (`http://127.0.0.1:8096`), Radarr (`http://127.0.0.1:7878`), and Sonarr (`http://127.0.0.1:8989`).
+  - Add atomic SQLite snapshot (`/var/backup/seerr`) and `services.seerr.configDir` to `modules/backups.nix` (`restic` offsite backup, excluding logs/caches/live `.sqlite3*`).
+  - Connect Seerr to local Jellyfin (`http://127.0.0.1:8096`), Radarr (`http://127.0.0.1:7878`), and Sonarr (`http://127.0.0.1:8989`).
 - **Verification**:
   - Sign in to `https://requests.<domain>` with a Jellyfin account and confirm existing Jellyfin libraries show as available.
   - Request a test movie or show and confirm it routes through Radarr/Sonarr → SABnzbd → Jellyfin cleanly.
