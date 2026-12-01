@@ -46,19 +46,6 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
   - Sign in to `https://requests.<domain>` with a Jellyfin account and confirm existing Jellyfin libraries show as available.
   - Request a test movie or show and confirm it routes through Radarr/Sonarr → SABnzbd → Jellyfin cleanly.
 
-### T-016 — Paperless-ngx document management
-- **Status**: `in-progress`
-- **Depends on**: `T-006`, `T-007`, `T-011`, `T-012`
-- **Goal**: Deploy Paperless-ngx natively with OCR, HDD document storage, and a Samba-accessible `consume` inbox folder.
-- **Scope**:
-  - [x] Create `modules/services/paperless.nix` enabling `services.paperless` with `mediaDir` on `/mnt/data/documents`, `consumptionDir` wired to the Samba `inbox` share (`/var/lib/paperless-inbox/consume`), and admin password + `PAPERLESS_SECRET_KEY` via `sops-nix`.
-  - [x] Configure OCR languages (`eng+deu`, Tika/Gotenberg disabled for 8 GB RAM).
-  - [x] Provision dedicated `paperless` database on the shared NVMe PostgreSQL instance (backed up nightly by `modules/backups.nix`).
-  - [x] Add Caddy reverse proxy route (`younix.proxy.routes.docs` → `https://docs.<domain>`).
-- **Verification**:
-  - Add `paperless.admin_password` and `paperless.secret_key` to `secrets/secrets.yaml`, push, and deploy via `comin`.
-  - Drop a test PDF into the Samba `inbox` share from macOS; confirm Paperless ingests, OCRs, indexes, and stores it under `/mnt/data/documents`, and verify `https://docs.<domain>`.
-
 ---
 
 ## Phase 4 — Backups, Observability & CI
@@ -213,3 +200,8 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Status**: `done`
 - **Artifacts**: `modules/services/immich.nix`, `docs/runbook.md`, `README.md`
 - **Summary**: Exported live Immich `system-config` from PostgreSQL and migrated `modules/services/immich.nix` from `settings = null` to declarative `services.immich.settings` (zero secrets/domains in Git). Configured Intel QuickSync QSV hardware video transcoding & decoding (`ffmpeg.accel = "qsv"`, `/dev/dri/renderD128`), `storageTemplate` (`{{y}}/{{MM}}/{{dd}}/{{filename}}`), ML (`clip`, `facialRecognition`, and `duplicateDetection` enabled; `ocr` disabled to avoid OpenVINO dynamic-shape memory bloat), Pentium Gold 8505-tuned job concurrency, `newVersionCheck.enabled = false`, and nightly DB dump (`03:05`) + External Library scan (`03:10`) aligned with the `03:00–04:00` backup/SnapRAID window so sleeping HDDs wake once per night. Verified clean `comin` deployment and `immich-server` v3.4.2 startup on `younix`.
+
+### T-016 — Paperless-ngx document management
+- **Status**: `done`
+- **Artifacts**: `modules/services/paperless.nix`, `modules/samba.nix`, `modules/backups.nix`, `flake.nix`, `secrets/secrets.yaml`, `README.md`
+- **Summary**: Deployed native `services.paperless` (Paperless-ngx v3.5.1) behind Caddy HTTPS (`younix.proxy.routes.docs` → `https://docs.<domain>`, LAN + Tailscale) with `eng+deu` OCR (`PAPERLESS_OCR_MODE = "auto"`, Tika/Gotenberg disabled for 8 GB RAM), dedicated `paperless` database on the shared NVMe PostgreSQL instance (backed up nightly via `modules/backups.nix`), and hybrid storage (`/mnt/data/documents` on HDD pool guarded by `ConditionPathIsMountPoint`, `/var/lib/paperless` on NVMe, and a standby-safe NVMe Samba `inbox` consume share at `/var/lib/paperless-inbox/consume` with `SupplementaryGroups = [ "inbox" ]` and `PrivateUsers = false`). Encrypted `paperless/admin_password` and `paperless/secret_key` via `sops-nix`, tuned worker concurrency and systemd cgroup limits for 8 GB RAM, and aligned trash/sanity crons to the nightly `03:00–04:00` wake window. Verified live login at `https://docs.<domain>` and end-to-end PDF ingestion from macOS Finder via `smb://younix.local/inbox`.
