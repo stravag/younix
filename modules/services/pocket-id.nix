@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, lib, ... }:
 
 let
   host = "127.0.0.1";
@@ -59,7 +59,6 @@ in
     enable = true;
     user = dbUser;
     group = dbUser;
-    environmentFile = config.sops.templates."pocket-id.env".path;
 
     settings = {
       HOST = host;
@@ -76,6 +75,11 @@ in
     after = [ "postgresql.service" ];
     requires = [ "postgresql.service" ];
     serviceConfig = {
+      # Load sops-rendered env file AFTER NixOS's generated `pocket-id-env-vars`
+      # so `APP_URL=https://auth.<domain>` overrides the module's default `http://localhost`.
+      EnvironmentFile = lib.mkAfter [
+        config.sops.templates."pocket-id.env".path
+      ];
       MemoryHigh = "128M";
       MemoryMax = "256M";
     };
