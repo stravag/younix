@@ -171,6 +171,12 @@ in
       # 03:00-04:00 backup/SnapRAID window so sleeping HDDs wake once per night.
       PAPERLESS_EMPTY_TRASH_TASK_CRON = "25 3 * * *";
       PAPERLESS_SANITY_TASK_CRON = "30 3 * * 0";
+
+      # OIDC Group Sync
+      PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS = true;
+      # grant Superuser/Staff automatically to members of your `admin` group
+      PAPERLESS_SOCIAL_ACCOUNT_SYNC_SUPERUSER_GROUP = "admin";
+      PAPERLESS_SOCIAL_ACCOUNT_SYNC_STAFF_GROUP = "admin";
     };
   };
 
