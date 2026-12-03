@@ -998,3 +998,28 @@ journalctl -u 'younix-notify@*' -n 20
 systemctl status smartd
 journalctl -u smartd -n 20
 ```
+
+---
+
+## 16. Pocket ID OIDC Identity Provider (`auth.<domain>`)
+
+`modules/services/pocket-id.nix` runs native **`services.pocket-id`** (`127.0.0.1:1411`) behind Caddy HTTPS at `https://auth.<domain>` (LAN + Tailscale) backed by the shared NVMe PostgreSQL instance (`pocket-id` database via `/run/postgresql` peer auth, signing keys encrypted in DB). `APP_URL` and `ENCRYPTION_KEY` are injected via `sops-nix` (`/run/secrets/rendered/pocket-id.env`).
+
+### One-Time First-Run Bootstrap
+
+1. Open `https://auth.<domain>/setup` from a device on LAN or Tailscale.
+2. Create the initial admin account and register your primary passkey (e.g. iCloud Keychain on Mac/iPhone).
+3. **Immediately register a second passkey** (e.g. password manager, secondary device, or hardware security key) under **My Account → Passkeys** so you cannot lock yourself out.
+4. To onboard family members (before SMTP is configured in `T-032`), create their user under **Users** and generate a **one-time access link** for them to enroll their own passkeys.
+
+### Verification Commands (on `younix`)
+
+```bash
+# Confirm service & PostgreSQL connectivity
+systemctl status pocket-id
+journalctl -u pocket-id -n 40
+
+# Confirm server-to-server OIDC discovery works from younix itself
+DOMAIN="$(sudo cat /run/secrets/caddy/domain)"
+curl -fsS "https://auth.${DOMAIN}/.well-known/openid-configuration" | head -c 300; echo
+```

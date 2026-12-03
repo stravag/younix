@@ -31,6 +31,50 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ---
 
+## Phase 3 — Self-Hosted Services
+
+### T-030 — Pocket ID passkey OIDC identity provider (`https://auth.<domain>`)
+- **Status**: `in-progress`
+- **Depends on**: `T-006`, `T-012`, `T-017`, `T-018`
+- **Goal**: Deploy native `services.pocket-id` as a lightweight, passkey-only OpenID Connect (OIDC) provider on `https://auth.<domain>` backed by the shared NVMe PostgreSQL instance, ready for incremental per-service SSO integration.
+- **Scope**:
+  - Create `modules/services/pocket-id.nix` and register it in `flake.nix`.
+  - Provision a `pocket-id` PostgreSQL database & role (`ensureDatabases` / `ensureUsers` with `ensureDBOwnership = true`) using local Unix socket peer auth (`/run/postgresql`) so it is automatically included in nightly `services.postgresqlBackup` (`pg_dumpall`) and mirrored to `/mnt/data/backups/postgres`.
+  - Encrypt `pocket_id/encryption_key` in `secrets/secrets.yaml` and render `sops.templates."pocket-id.env"` with `APP_URL=https://auth.<domain>` and `ENCRYPTION_KEY` (keeping the personal domain and encryption key out of the public repo).
+  - Configure `services.pocket-id` bound to loopback (`127.0.0.1:1411`, `TRUST_PROXY = "127.0.0.1"`, `ALLOW_INSECURE_CALLBACK_URLS = false`, `ANALYTICS_DISABLED = true`), ordered after `postgresql.service`, with systemd cgroup memory limits (`MemoryHigh`/`MemoryMax`) suitable for 8 GB RAM.
+  - Add Caddy reverse-proxy route `younix.proxy.routes.auth` (`https://auth.<domain>`, LAN + Tailscale only).
+  - Include Pocket ID's NVMe state directory (`/var/lib/pocket-id`, for uploads/avatars/keys) in `modules/backups.nix` (`restic` offsite backup).
+  - Document bootstrap (`/setup`, registering ≥ 2 passkeys to prevent lockout, and one-time invite links for family users) in `docs/runbook.md`.
+- **Verification**:
+  - Deploy via `comin` and confirm `pocket-id.service` is active and connected to PostgreSQL cleanly.
+  - Verify from `younix` that `https://auth.<domain>/.well-known/openid-configuration` resolves and returns valid OIDC discovery JSON (confirming server-to-server hairpin access for downstream apps).
+  - Complete `/setup` at `https://auth.<domain>/setup` and register at least two passkeys (e.g. iCloud Keychain + secondary device/password manager).
+
+### T-031 — Integrate `younix` services with Pocket ID OIDC (one by one)
+- **Status**: `blocked` (waiting on `T-030`)
+- **Depends on**: `T-030`
+- **Goal**: Incrementally connect OIDC-capable `younix` services to Pocket ID (`https://auth.<domain>`) one at a time, replacing temporary passwordless/local-only logins while keeping break-glass access intact.
+- **Scope** (integrate sequentially, verifying each before moving to the next):
+  - [ ] **Immich** (`https://photos.<domain>`): Register OIDC client in Pocket ID (web + mobile `app.immich:///oauth-callback`), add declarative OIDC config to `services.immich.settings` in `modules/services/immich.nix` (with secrets/domain via `sops-nix`), and keep local admin password as break-glass.
+  - [ ] **Beszel** (`https://status.<domain>`): Register OIDC client in Pocket ID, configure OIDC provider in PocketBase admin (`/_/`), and remove `AUTO_LOGIN` from `modules/services/beszel.nix`.
+  - [ ] **FileBrowser Quantum v2** (`https://files.<domain>`): Register OIDC client in Pocket ID, store client credentials in `secrets/secrets.yaml`, and switch `modules/services/filebrowser.nix` from `auth.methods.noauth` to `auth.methods.oidc` via `sops.templates`.
+  - [ ] **Paperless-ngx** (`https://docs.<domain>`): Register OIDC client in Pocket ID and enable `django-allauth` OIDC in `modules/services/paperless.nix` (with client credentials/domain via `sops-nix`).
+  - *(Intentionally out of scope: **Jellyfin** stays on local auth so TV/10-foot clients keep working; **`*arr` + SABnzbd** stay on `Forms` + API keys for mobile companion apps like Helmarr.)*
+- **Verification**:
+  - Sign in to each integrated service via Pocket ID passkey over LAN and Tailscale (and verify Immich iOS app OAuth callback).
+
+### T-032 — SMTP email notifications for Pocket ID
+- **Status**: `blocked` (waiting on `T-030`)
+- **Depends on**: `T-030`
+- **Goal**: Configure outbound SMTP in `modules/services/pocket-id.nix` (credentials in `secrets/secrets.yaml` via `sops-nix`) so Pocket ID can send login/passkey alerts and one-time access emails instead of relying solely on admin-generated invite links.
+- **Scope**:
+  - Choose an SMTP provider/relay and add encrypted `pocket_id/smtp_*` secrets to `secrets/secrets.yaml`.
+  - Wire `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_TLS` into `sops.templates."pocket-id.env"`.
+- **Verification**:
+  - Send a test email from Pocket ID's Admin UI and confirm delivery.
+
+---
+
 ## Phase 4 — Backups, Observability & CI
 
 ### T-021 — Backup & restore drill + simplified emergency runbook

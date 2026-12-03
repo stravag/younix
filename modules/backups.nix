@@ -258,7 +258,8 @@ in
         nvmeSeerrBackupDir
         config.services.seerr.configDir
       ]
-      ++ lib.optional config.services.paperless.enable config.services.paperless.dataDir;
+      ++ lib.optional config.services.paperless.enable config.services.paperless.dataDir
+      ++ lib.optional config.services.pocket-id.enable config.services.pocket-id.dataDir;
 
     exclude = [
       # Regenerable Immich derivatives (bind-mounted from NVMe inside immich-server,

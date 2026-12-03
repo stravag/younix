@@ -43,6 +43,7 @@
           ./modules/services/beszel.nix
           ./modules/services/filebrowser.nix
           ./modules/services/paperless.nix
+          ./modules/services/pocket-id.nix
         ];
       };
     };
