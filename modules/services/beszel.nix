@@ -119,19 +119,18 @@ let
 in
 {
   # Lightweight system metrics & systemd service log dashboard (Beszel Hub + Agent).
-  # Runs natively on the 1 TB NVMe with ~40 MB RAM footprint and zero login prompt
-  # behind LAN + Tailscale Caddy HTTPS (https://status.<domain>).
+  # Runs natively on the 1 TB NVMe with ~40 MB RAM footprint behind LAN + Tailscale
+  # Caddy HTTPS (https://status.<domain>) using Pocket ID OIDC (configured in /_/).
   services.beszel.hub = {
     enable = true;
     package = beszelPkg;
     host = hubHost;
     port = hubPort;
     environment = {
-      # Auto-authenticate the single local admin account since access is already
-      # gated behind Tailscale + Caddy HTTPS (create this account on first visit).
-      AUTO_LOGIN = "admin@younix.local";
-      # Make declaratively provisioned systems visible to all authenticated users
-      # (both admin@younix.local today and Pocket-ID OIDC users later).
+      # Auto-provision Beszel users on first Pocket ID OIDC sign-in (local
+      # superuser account remains available at /_/ as break-glass).
+      USER_CREATION = "true";
+      # Make declaratively provisioned systems visible to all authenticated users.
       SHARE_ALL_SYSTEMS = "true";
     };
   };

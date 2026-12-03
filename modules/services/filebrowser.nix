@@ -13,64 +13,89 @@ let
     config = config.nixpkgs.config;
   };
   filebrowserPkg = unstablePkgs.filebrowser-quantum;
-
-  yamlFormat = pkgs.formats.yaml { };
-
-  # Disable background indexing per source (`folderPath: "/"`, `viewable: true`)
-  # so FileBrowser Quantum never periodically crawls `/mnt/data/*` and wakes
-  # spun-down HDDs managed by `hd-idle`.
-  mkSource = name: path: {
-    inherit name path;
-    config = {
-      defaultEnabled = true;
-      rules = [
-        {
-          folderPath = "/";
-          viewable = true;
-        }
-      ];
-    };
-  };
-
-  configFile = yamlFormat.generate "filebrowser-quantum.yaml" {
-    http = {
-      listen = host;
-      inherit port;
-      trustProxyHeaders = true;
-    };
-
-    server = {
-      database = {
-        path = "${stateDir}/filebrowser.sqlite";
-      };
-      inherit cacheDir;
-      # Match Samba's 0660/2770 group-writable permissions (FileBrowser Quantum
-      # applies explicit chmod using these values, overriding systemd UMask).
-      filesystem = {
-        createFilePermission = "660";
-        createDirectoryPermission = "2770";
-      };
-      sources = [
-        (mkSource "Share" "/mnt/data/share")
-        (mkSource "Media" "/mnt/data/media")
-        (mkSource "Photos" "/mnt/data/photos")
-      ];
-    };
-
-    auth = {
-      methods = {
-        # Passwordless access behind LAN + Tailscale Caddy HTTPS (same pattern as
-        # Beszel). Switch to `oidc` once Pocket-ID is deployed.
-        noauth = true;
-      };
-    };
-
-    frontend = {
-      name = "younix Files";
-    };
-  };
 in
 {
+  # Encrypted Pocket ID OIDC client credentials from secrets/secrets.yaml (`filebrowser.*`).
+  sops.secrets."filebrowser/oidc_client_id" = {
+    owner = "filebrowser";
+    group = "filebrowser";
+    mode = "0400";
+    restartUnits = [ "filebrowser-quantum.service" ];
+  };
+
+  sops.secrets."filebrowser/oidc_client_secret" = {
+    owner = "filebrowser";
+    group = "filebrowser";
+    mode = "0400";
+    restartUnits = [ "filebrowser-quantum.service" ];
+  };
+
+  # Render FileBrowser Quantum v2 config via sops.templates so the personal domain
+  # (`issuerUrl`) and OIDC client credentials never enter Git or the Nix store.
+  # Background indexing is disabled per source (`folderPath: "/"`, `viewable: true`)
+  # so FileBrowser Quantum never periodically crawls `/mnt/data/*` and wakes
+  # spun-down HDDs managed by `hd-idle`.
+  sops.templates."filebrowser-quantum.yaml" = {
+    owner = "filebrowser";
+    group = "filebrowser";
+    mode = "0400";
+    restartUnits = [ "filebrowser-quantum.service" ];
+    content = ''
+      http:
+        listen: ${host}
+        port: ${toString port}
+        trustProxyHeaders: true
+
+      server:
+        database:
+          path: ${stateDir}/filebrowser.sqlite
+        cacheDir: ${cacheDir}
+        # Match Samba's 0660/2770 group-writable permissions (FileBrowser Quantum
+        # applies explicit chmod using these values, overriding systemd UMask).
+        filesystem:
+          createFilePermission: "660"
+          createDirectoryPermission: "2770"
+        sources:
+          - name: Share
+            path: /mnt/data/share
+            config:
+              defaultEnabled: true
+              rules:
+                - folderPath: "/"
+                  viewable: true
+          - name: Media
+            path: /mnt/data/media
+            config:
+              defaultEnabled: true
+              rules:
+                - folderPath: "/"
+                  viewable: true
+          - name: Photos
+            path: /mnt/data/photos
+            config:
+              defaultEnabled: true
+              rules:
+                - folderPath: "/"
+                  viewable: true
+
+      auth:
+        methods:
+          noauth: false
+          password:
+            enabled: false
+          oidc:
+            enabled: true
+            clientId: "${config.sops.placeholder."filebrowser/oidc_client_id"}"
+            clientSecret: "${config.sops.placeholder."filebrowser/oidc_client_secret"}"
+            issuerUrl: "https://auth.${config.sops.placeholder."caddy/domain"}"
+            scopes: "openid email profile groups"
+            userIdentifier: "preferred_username"
+            adminGroup: "admins"
+
+      frontend:
+        name: "younix Files"
+    '';
+  };
   users.groups.filebrowser = { };
 
   users.users.filebrowser = {
@@ -108,7 +133,7 @@ in
       CacheDirectoryMode = "0750";
       WorkingDirectory = stateDir;
 
-      ExecStart = "${lib.getExe filebrowserPkg} -c ${configFile}";
+      ExecStart = "${lib.getExe filebrowserPkg} -c ${config.sops.templates."filebrowser-quantum.yaml".path}";
       Restart = "on-failure";
       RestartSec = "5s";
 

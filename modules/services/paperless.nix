@@ -65,8 +65,23 @@ in
     restartUnits = paperlessUnits;
   };
 
-  # Render PAPERLESS_URL (using the encrypted Caddy base domain) and Django
-  # SECRET_KEY into an environment file so no personal domain or key lives in Git.
+  sops.secrets."paperless/oidc_client_id" = {
+    owner = "paperless";
+    group = "paperless";
+    mode = "0400";
+    restartUnits = [ "paperless-web.service" ];
+  };
+
+  sops.secrets."paperless/oidc_client_secret" = {
+    owner = "paperless";
+    group = "paperless";
+    mode = "0400";
+    restartUnits = [ "paperless-web.service" ];
+  };
+
+  # Render PAPERLESS_URL (using the encrypted Caddy base domain), Django
+  # SECRET_KEY, and Pocket ID OIDC provider config into an environment file so
+  # no personal domain or secret lives in Git.
   sops.templates."paperless.env" = {
     owner = "paperless";
     group = "paperless";
@@ -75,6 +90,7 @@ in
     content = ''
       PAPERLESS_URL=https://docs.${config.sops.placeholder."caddy/domain"}
       PAPERLESS_SECRET_KEY=${config.sops.placeholder."paperless/secret_key"}
+      PAPERLESS_SOCIALACCOUNT_PROVIDERS={"openid_connect":{"OAUTH_PKCE_ENABLED":true,"SCOPE":["openid","profile","email"],"APPS":[{"provider_id":"pocket-id","name":"Pocket ID","client_id":"${config.sops.placeholder."paperless/oidc_client_id"}","secret":"${config.sops.placeholder."paperless/oidc_client_secret"}","settings":{"server_url":"https://auth.${config.sops.placeholder."caddy/domain"}/.well-known/openid-configuration"}}]}}
     '';
   };
 
@@ -127,6 +143,12 @@ in
       PAPERLESS_ADMIN_USER = "admin";
       PAPERLESS_TIME_ZONE = "Europe/Zurich";
       PAPERLESS_ENABLE_UPDATE_CHECK = false;
+
+      # Pocket ID OIDC SSO via django-allauth (provider credentials rendered in
+      # paperless.env; local `admin` password login remains enabled as break-glass).
+      PAPERLESS_APPS = "allauth.socialaccount.providers.openid_connect";
+      PAPERLESS_SOCIAL_AUTO_SIGNUP = true;
+      PAPERLESS_SOCIAL_ACCOUNT_ALLOW_SIGNUPS = true;
 
       # OCR: English + German; auto-detects already-searchable PDFs to preserve crisp text.
       PAPERLESS_OCR_LANGUAGE = "eng+deu";
