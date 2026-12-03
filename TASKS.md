@@ -39,9 +39,9 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Goal**: Incrementally connect OIDC-capable `younix` services to Pocket ID (`https://auth.<domain>`) one at a time, replacing temporary passwordless/local-only logins while keeping break-glass access intact.
 - **Scope** (integrate sequentially, verifying each before moving to the next):
   - [ ] **Immich** (`https://photos.<domain>`): Register OIDC client in Pocket ID (web + mobile `app.immich:///oauth-callback`), add declarative OIDC config to `services.immich.settings` in `modules/services/immich.nix` (with secrets/domain via `sops-nix`), and keep local admin password as break-glass.
-  - [ ] **Beszel** (`https://status.<domain>`): Register OIDC client in Pocket ID, configure OIDC provider in PocketBase admin (`/_/`), and replace `AUTO_LOGIN` with `USER_CREATION = "true"` in `modules/services/beszel.nix`.
-  - [ ] **FileBrowser Quantum v2** (`https://files.<domain>`): Register OIDC client in Pocket ID, store client credentials in `secrets/secrets.yaml`, and switch `modules/services/filebrowser.nix` from `auth.methods.noauth` to `auth.methods.oidc` via `sops.templates`.
-  - [ ] **Paperless-ngx** (`https://docs.<domain>`): Register OIDC client in Pocket ID and enable `django-allauth` OIDC in `modules/services/paperless.nix` (with client credentials/domain via `sops-nix`).
+  - [x] **Beszel** (`https://status.<domain>`): Register OIDC client in Pocket ID, configure OIDC provider in PocketBase admin (`/_/`), and replace `AUTO_LOGIN` with `USER_CREATION = "true"` in `modules/services/beszel.nix`.
+  - [x] **FileBrowser Quantum v2** (`https://files.<domain>`): Register OIDC client in Pocket ID, store client credentials in `secrets/secrets.yaml`, and switch `modules/services/filebrowser.nix` from `auth.methods.noauth` to `auth.methods.oidc` via `sops.templates` + `LoadCredential`.
+  - [x] **Paperless-ngx** (`https://docs.<domain>`): Register OIDC client in Pocket ID and enable `django-allauth` OIDC + group sync (`PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS`) in `modules/services/paperless.nix` (with client credentials/domain via `sops-nix`).
   - *(Intentionally out of scope: **Jellyfin** stays on local auth so TV/10-foot clients keep working; **`*arr` + SABnzbd** stay on `Forms` + API keys for mobile companion apps like Helmarr.)*
 - **Verification**:
   - Sign in to each integrated service via Pocket ID passkey over LAN and Tailscale (and verify Immich iOS app OAuth callback).
