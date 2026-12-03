@@ -72,16 +72,10 @@ in
     restartUnits = [ "paperless-web.service" ];
   };
 
-  sops.secrets."paperless/oidc_client_secret" = {
-    owner = "paperless";
-    group = "paperless";
-    mode = "0400";
-    restartUnits = [ "paperless-web.service" ];
-  };
-
   # Render PAPERLESS_URL (using the encrypted Caddy base domain), Django
-  # SECRET_KEY, and Pocket ID OIDC provider config into an environment file so
-  # no personal domain or secret lives in Git.
+  # SECRET_KEY, and Pocket ID OIDC provider config (Public Client + PKCE so both
+  # Paperless Web and Swift Paperless iOS share the same client) into an env file
+  # so no personal domain or secret lives in Git.
   sops.templates."paperless.env" = {
     owner = "paperless";
     group = "paperless";
@@ -90,7 +84,7 @@ in
     content = ''
       PAPERLESS_URL=https://docs.${config.sops.placeholder."caddy/domain"}
       PAPERLESS_SECRET_KEY=${config.sops.placeholder."paperless/secret_key"}
-      PAPERLESS_SOCIALACCOUNT_PROVIDERS={"openid_connect":{"OAUTH_PKCE_ENABLED":true,"SCOPE":["openid","profile","email","groups"],"APPS":[{"provider_id":"pocket-id","name":"Pocket ID","client_id":"${config.sops.placeholder."paperless/oidc_client_id"}","secret":"${config.sops.placeholder."paperless/oidc_client_secret"}","settings":{"server_url":"https://auth.${config.sops.placeholder."caddy/domain"}/.well-known/openid-configuration"}}]}}
+      PAPERLESS_SOCIALACCOUNT_PROVIDERS={"openid_connect":{"OAUTH_PKCE_ENABLED":true,"SCOPE":["openid","profile","email","groups"],"APPS":[{"provider_id":"pocket-id","name":"Pocket ID","client_id":"${config.sops.placeholder."paperless/oidc_client_id"}","settings":{"server_url":"https://auth.${config.sops.placeholder."caddy/domain"}/.well-known/openid-configuration"}}]}}
     '';
   };
 
