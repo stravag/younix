@@ -78,6 +78,31 @@ in
     }
   ];
 
+  # Encrypted Pocket ID OIDC client credentials from secrets/secrets.yaml (`immich.*`).
+  sops.secrets."immich/oidc_client_id" = {
+    owner = "immich";
+    group = "immich";
+    mode = "0400";
+    restartUnits = [ "immich-server.service" ];
+  };
+
+  sops.secrets."immich/oidc_client_secret" = {
+    owner = "immich";
+    group = "immich";
+    mode = "0400";
+    restartUnits = [ "immich-server.service" ];
+  };
+
+  # Render Pocket ID issuer URL via sops.templates so the personal domain never
+  # enters Git or the Nix store (consumed via services.immich.settings `._secret`).
+  sops.templates."immich-oidc-issuer" = {
+    owner = "immich";
+    group = "immich";
+    mode = "0400";
+    restartUnits = [ "immich-server.service" ];
+    content = "https://auth.${config.sops.placeholder."caddy/domain"}";
+  };
+
   # Native Immich photo & video server with:
   # - Hybrid storage:
   #   * /mnt/data/photos  — Samba-managed family photo archive (read-only External Library)
@@ -168,6 +193,22 @@ in
           cronExpression = "10 3 * * *";
         };
         watch.enabled = false;
+      };
+
+      # Pocket ID OIDC SSO (local password login remains enabled as break-glass;
+      # issuer URL and client credentials are injected at runtime via `._secret`).
+      oauth = {
+        enabled = true;
+        issuerUrl._secret = config.sops.templates."immich-oidc-issuer".path;
+        clientId._secret = config.sops.secrets."immich/oidc_client_id".path;
+        clientSecret._secret = config.sops.secrets."immich/oidc_client_secret".path;
+        scope = "openid email profile";
+        signingAlgorithm = "RS256";
+        buttonText = "Sign in with Pocket ID";
+        autoRegister = true;
+        autoLaunch = false;
+        mobileOverrideEnabled = false;
+        storageLabelClaim = "preferred_username";
       };
     };
 
