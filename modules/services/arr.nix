@@ -2,7 +2,10 @@
 
 let
   downloadsRoot = "/mnt/data/media/downloads";
-  incompleteDir = "${downloadsRoot}/incomplete";
+  # Stage active/unpacking Usenet downloads on the 1 TB NVMe to avoid random
+  # I/O thrashing on spinning HDDs; unpacked files stream sequentially once into
+  # `completeDir` on MergerFS for instant atomic moves into movies/shows.
+  incompleteDir = "/var/cache/sabnzbd/incomplete";
   completeDir = "${downloadsRoot}/complete";
 
   # Ensure download subdirectories exist with `root:media` + `2770` (setgid)
@@ -19,7 +22,6 @@ let
 
     for dir in \
       ${lib.escapeShellArg downloadsRoot} \
-      ${lib.escapeShellArg incompleteDir} \
       ${lib.escapeShellArg completeDir} \
       ${lib.escapeShellArg "${completeDir}/movies"} \
       ${lib.escapeShellArg "${completeDir}/shows"}; do
@@ -167,7 +169,13 @@ in
     };
   };
 
-  # Provision /mnt/data/media/downloads/{incomplete,complete/{movies,shows}} on boot
+  # Provision NVMe staging directory for incomplete Usenet downloads
+  systemd.tmpfiles.rules = [
+    "d /var/cache/sabnzbd 0770 ${config.services.sabnzbd.user} ${config.services.sabnzbd.group} -"
+    "d ${incompleteDir} 0770 ${config.services.sabnzbd.user} ${config.services.sabnzbd.group} -"
+  ];
+
+  # Provision /mnt/data/media/downloads/complete/{movies,shows} on boot
   systemd.services.younix-arr-dirs = {
     description = "Ensure *arr / SABnzbd download directories and permissions exist";
     after = [
@@ -211,6 +219,7 @@ in
         host = "127.0.0.1";
         port = 8080;
         download_dir = incompleteDir;
+        download_free = "20G";
         complete_dir = completeDir;
         # Match Samba's group-writable model for /mnt/data/media: SABnzbd
         # applies this mode to folders (770) and strips the execute bit on files (660).
@@ -269,6 +278,8 @@ in
       "younix-arr-dirs.service"
     ];
     serviceConfig = {
+      CacheDirectory = "sabnzbd";
+      CacheDirectoryMode = "0770";
       UMask = lib.mkForce "0007";
       Nice = 5;
       IOSchedulingClass = "best-effort";
