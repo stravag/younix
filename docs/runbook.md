@@ -579,11 +579,13 @@ To allow access to **only** `jellyfin.<domain>` and `auth.<domain>` without Tail
 1. **Automated DDNS (`modules/ddns.nix`):** `younix-ddns.timer` runs every 5 minutes, checks your public IPv4 (`checkipv4.dedyn.io`), and updates **only** the `A` records in deSEC for `public = true` routes (`auth`, `jellyfin`). Your wildcard `*` stays pointed at `younix`'s private Tailscale IP, and your EdgeRouter split-horizon DNS keeps LAN traffic local.
 2. **Active Bot Defense (`modules/crowdsec.nix`):** `crowdsec` (LAPI on `127.0.0.1:8082` to avoid SABnzbd on `8080`) ingests `/var/log/caddy/access.log`, Jellyfin logs, and `sshd`, pulls the CrowdSec Community Blocklist via CAPI, whitelists LAN + Tailscale CIDRs, and feeds `crowdsec-firewall-bouncer` (`iptables`) to drop malicious IPs at the kernel firewall.
 3. **EdgeRouter X SFP Port-Forward (TCP `443` only — never `80`, `22`, `445`, or `8096`):**
-   Replace `<wan-if>` (e.g. `eth0` or `pppoe0`) and `<younix-lan-ip>`:
+   Replace `<wan-if>` (e.g. `eth0` or `pppoe0`), `<router-lan-ip>`, and `<younix-lan-ip>`.
+   *(Keep `hairpin-nat enable` so LAN devices with Tailscale Split DNS or browser DoH resolving your WAN IP still forward to Caddy instead of hitting EdgeOS GUI, and bind the EdgeOS GUI strictly to `<router-lan-ip>`.)*
    ```bash
    configure
+   set service gui listen-address <router-lan-ip>
    set port-forward auto-firewall enable
-   set port-forward hairpin-nat disable
+   set port-forward hairpin-nat enable
    set port-forward wan-interface <wan-if>
    set port-forward lan-interface switch0
    set port-forward rule 1 description "younix HTTPS (Caddy)"
