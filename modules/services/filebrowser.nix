@@ -90,7 +90,7 @@ in
             issuerUrl: "https://auth.${config.sops.placeholder."caddy/domain"}"
             scopes: "openid email profile groups"
             userIdentifier: "preferred_username"
-            adminGroup: "admins"
+            adminGroup: "admin"
 
       frontend:
         name: "younix Files"
