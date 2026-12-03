@@ -33,19 +33,6 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ## Phase 3 — Self-Hosted Services
 
-### T-031 — Integrate `younix` services with Pocket ID OIDC (one by one)
-- **Status**: `in-progress`
-- **Depends on**: `T-030`
-- **Goal**: Incrementally connect OIDC-capable `younix` services to Pocket ID (`https://auth.<domain>`) one at a time, replacing temporary passwordless/local-only logins while keeping break-glass access intact.
-- **Scope** (integrate sequentially, verifying each before moving to the next):
-  - [ ] **Immich** (`https://photos.<domain>`): Register OIDC client in Pocket ID (web + mobile `app.immich:///oauth-callback`), add declarative OIDC config to `services.immich.settings` in `modules/services/immich.nix` (with secrets/domain via `sops-nix`), and keep local admin password as break-glass.
-  - [x] **Beszel** (`https://status.<domain>`): Register OIDC client in Pocket ID, configure OIDC provider in PocketBase admin (`/_/`), and replace `AUTO_LOGIN` with `USER_CREATION = "true"` in `modules/services/beszel.nix`.
-  - [x] **FileBrowser Quantum v2** (`https://files.<domain>`): Register OIDC client in Pocket ID, store client credentials in `secrets/secrets.yaml`, and switch `modules/services/filebrowser.nix` from `auth.methods.noauth` to `auth.methods.oidc` via `sops.templates` + `LoadCredential`.
-  - [x] **Paperless-ngx** (`https://docs.<domain>`): Register OIDC client in Pocket ID and enable `django-allauth` OIDC + group sync (`PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS`) in `modules/services/paperless.nix` (with client credentials/domain via `sops-nix`).
-  - *(Intentionally out of scope: **Jellyfin** stays on local auth so TV/10-foot clients keep working; **`*arr` + SABnzbd** stay on `Forms` + API keys for mobile companion apps like Helmarr.)*
-- **Verification**:
-  - Sign in to each integrated service via Pocket ID passkey over LAN and Tailscale (and verify Immich iOS app OAuth callback).
-
 ### T-032 — SMTP email notifications for Pocket ID
 - **Status**: `ready`
 - **Depends on**: `T-030`
@@ -225,3 +212,8 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Status**: `done`
 - **Artifacts**: `modules/services/pocket-id.nix`, `modules/backups.nix`, `flake.nix`, `secrets/secrets.yaml`, `docs/runbook.md`, `README.md`
 - **Summary**: Deployed native `services.pocket-id` (v2.19.3) bound to `127.0.0.1:1411` behind Caddy HTTPS (`younix.proxy.routes.auth` → `https://auth.<domain>`, LAN + Tailscale) backed by a dedicated `pocket-id` database on the shared NVMe PostgreSQL instance (Unix socket peer auth via `/run/postgresql`, automatically captured in nightly `pg_dumpall` + HDD mirror + `restic`), with `ALLOW_INSECURE_CALLBACK_URLS = false`, `TRUST_PROXY = true`, `MemoryHigh=128M`/`MemoryMax=256M`, and `/var/lib/pocket-id` included in offsite `restic`. Loaded `sops.templates."pocket-id.env"` (`APP_URL` + `ENCRYPTION_KEY`) via `lib.mkAfter` on `EnvironmentFile` so it cleanly overrides NixOS's default `http://localhost`. Verified OIDC discovery and passkey bootstrap at `https://auth.<domain>/setup`.
+
+### T-031 — Integrate `younix` services with Pocket ID OIDC
+- **Status**: `done`
+- **Artifacts**: `modules/services/beszel.nix`, `modules/services/filebrowser.nix`, `modules/services/paperless.nix`, `modules/services/immich.nix`, `secrets/secrets.yaml`, `README.md`
+- **Summary**: Integrated all four OIDC-capable `younix` services with Pocket ID (`https://auth.<domain>`) while preserving local break-glass admin logins: **Beszel** (`USER_CREATION = "true"`, OAuth2 `oidc` provider configured in `/_/`), **FileBrowser Quantum v2** (`auth.methods.oidc` rendered via `sops.templates` + systemd `LoadCredential`, `adminGroup` mapping), **Paperless-ngx** (`django-allauth` OpenID Connect + `PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS` with `groups` scope and `admin` superuser/staff mapping), and **Immich** (declarative `services.immich.settings.oauth` using `._secret` for issuer URL & client credentials, supporting web + `app.immich:///oauth-callback` mobile auth). Verified live passkey sign-in across all four services.
