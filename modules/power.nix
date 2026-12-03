@@ -208,11 +208,6 @@ in
     "pcie_aspm.policy=powersave"
   ];
 
-  # Load the onboard PC speaker driver for audible power-button feedback
-  boot.kernelModules = [
-    "pcspkr"
-  ];
-
   # Prevent accidental single-press shutdowns; handled by younix-power-button below
   services.logind.settings.Login = {
     HandlePowerKey = "ignore";
@@ -224,6 +219,10 @@ in
     wantedBy = [ "multi-user.target" ];
     after = [ "systemd-modules-load.service" ];
     serviceConfig = {
+      # NixOS bundles `kmod-blacklist-ubuntu` (`blacklist pcspkr`), which causes
+      # `systemd-modules-load` to skip `pcspkr` at boot. Calling `modprobe pcspkr`
+      # explicitly bypasses the blacklist and also works on live `comin` switches.
+      ExecStartPre = "-${pkgs.kmod}/bin/modprobe pcspkr";
       ExecStart = "${powerButtonScript}";
       Restart = "on-failure";
       RestartSec = "5s";
