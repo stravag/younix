@@ -41,7 +41,7 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
   - Create `modules/services/pocket-id.nix` and register it in `flake.nix`.
   - Provision a `pocket-id` PostgreSQL database & role (`ensureDatabases` / `ensureUsers` with `ensureDBOwnership = true`) using local Unix socket peer auth (`/run/postgresql`) so it is automatically included in nightly `services.postgresqlBackup` (`pg_dumpall`) and mirrored to `/mnt/data/backups/postgres`.
   - Encrypt `pocket_id/encryption_key` in `secrets/secrets.yaml` and render `sops.templates."pocket-id.env"` with `APP_URL=https://auth.<domain>` and `ENCRYPTION_KEY` (keeping the personal domain and encryption key out of the public repo).
-  - Configure `services.pocket-id` bound to loopback (`127.0.0.1:1411`, `TRUST_PROXY = "127.0.0.1"`, `ALLOW_INSECURE_CALLBACK_URLS = false`, `ANALYTICS_DISABLED = true`), ordered after `postgresql.service`, with systemd cgroup memory limits (`MemoryHigh`/`MemoryMax`) suitable for 8 GB RAM.
+  - Configure `services.pocket-id` bound to loopback (`127.0.0.1:1411`, `TRUST_PROXY = true`, `ALLOW_INSECURE_CALLBACK_URLS = false`, `ANALYTICS_DISABLED = true`), ordered after `postgresql.service`, with systemd cgroup memory limits (`MemoryHigh`/`MemoryMax`) suitable for 8 GB RAM.
   - Add Caddy reverse-proxy route `younix.proxy.routes.auth` (`https://auth.<domain>`, LAN + Tailscale only).
   - Include Pocket ID's NVMe state directory (`/var/lib/pocket-id`, for uploads/avatars/keys) in `modules/backups.nix` (`restic` offsite backup).
   - Document bootstrap (`/setup`, registering ≥ 2 passkeys to prevent lockout, and one-time invite links for family users) in `docs/runbook.md`.

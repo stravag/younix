@@ -64,7 +64,7 @@ in
     settings = {
       HOST = host;
       PORT = port;
-      TRUST_PROXY = "127.0.0.1";
+      TRUST_PROXY = true;
       ALLOW_INSECURE_CALLBACK_URLS = false;
       ANALYTICS_DISABLED = true;
       VERSION_CHECK_DISABLED = true;
