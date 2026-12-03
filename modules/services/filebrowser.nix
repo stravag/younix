@@ -36,8 +36,8 @@ in
   # so FileBrowser Quantum never periodically crawls `/mnt/data/*` and wakes
   # spun-down HDDs managed by `hd-idle`.
   sops.templates."filebrowser-quantum.yaml" = {
-    owner = "filebrowser";
-    group = "filebrowser";
+    owner = "root";
+    group = "root";
     mode = "0400";
     restartUnits = [ "filebrowser-quantum.service" ];
     content = ''
@@ -133,7 +133,10 @@ in
       CacheDirectoryMode = "0750";
       WorkingDirectory = stateDir;
 
-      ExecStart = "${lib.getExe filebrowserPkg} -c ${config.sops.templates."filebrowser-quantum.yaml".path}";
+      # Pass the rendered config via systemd LoadCredential so FileBrowser Quantum v2
+      # can list its config directory (%d) without needing read access to /run/secrets/rendered.
+      LoadCredential = "config.yaml:${config.sops.templates."filebrowser-quantum.yaml".path}";
+      ExecStart = "${lib.getExe filebrowserPkg} -c %d/config.yaml";
       Restart = "on-failure";
       RestartSec = "5s";
 
