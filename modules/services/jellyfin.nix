@@ -97,8 +97,10 @@
     };
   };
 
-  # Expose Jellyfin over HTTPS at https://jellyfin.<domain> via Caddy (LAN + tailscale0).
+  # Expose Jellyfin over HTTPS at https://jellyfin.<domain> via Caddy
+  # (public = true allows direct access via router port 443 + deSEC DDNS).
   younix.proxy.routes.jellyfin = {
     upstream = "127.0.0.1:8096";
+    public = true;
   };
 }

@@ -11,13 +11,23 @@ let
     hash = "sha256-Ha0Rmc9946Er9rT1qc0FxlglIjjYutDOras0LzKUf2M=";
   };
 
-  mkRouteBlock = name: route: ''
-    @${name} host ${name}.{$YOUNIX_DOMAIN:example.invalid}
-    handle @${name} {
-      reverse_proxy ${route.upstream}
-      ${route.extraConfig}
-    }
-  '';
+  mkRouteBlock = name: route:
+    if route.public then ''
+      @${name} host ${name}.{$YOUNIX_DOMAIN:example.invalid}
+      handle @${name} {
+        reverse_proxy ${route.upstream}
+        ${route.extraConfig}
+      }
+    '' else ''
+      @${name} {
+        host ${name}.{$YOUNIX_DOMAIN:example.invalid}
+        remote_ip private_ranges 100.64.0.0/10 fd7a:115c:a1e0::/48
+      }
+      handle @${name} {
+        reverse_proxy ${route.upstream}
+        ${route.extraConfig}
+      }
+    '';
 in
 {
   options.younix.proxy.routes = lib.mkOption {
@@ -26,6 +36,15 @@ in
         upstream = lib.mkOption {
           type = lib.types.str;
           description = "Local backend address to reverse-proxy (e.g. 127.0.0.1:8096).";
+        };
+        public = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = ''
+            Whether this route accepts requests from public internet IPs (via router
+            port 443). Defaults to false (fail-closed: restricted to LAN RFC1918 and
+            Tailscale ranges; public clients are aborted). Also drives modules/ddns.nix.
+          '';
         };
         extraConfig = lib.mkOption {
           type = lib.types.lines;
@@ -91,6 +110,17 @@ in
       # `caddy validate` passing while runtime loads real values from caddy.env.
       extraConfig = ''
         *.{$YOUNIX_DOMAIN:example.invalid} {
+          # Structured JSON access log (group-readable by `caddy` group for CrowdSec).
+          log {
+            output file /var/log/caddy/access.log {
+              mode 0640
+              roll_size 50MiB
+              roll_keep 5
+              roll_keep_for 168h
+            }
+            format json
+          }
+
           tls {
             dns desec {
               token {$DESEC_TOKEN:placeholder}
@@ -109,15 +139,18 @@ in
             -Server
           }
 
-          # Built-in health endpoint for verifying wildcard TLS & proxy routing
-          @health host health.{$YOUNIX_DOMAIN:example.invalid}
+          # Built-in health endpoint (private LAN + Tailscale only)
+          @health {
+            host health.{$YOUNIX_DOMAIN:example.invalid}
+            remote_ip private_ranges 100.64.0.0/10 fd7a:115c:a1e0::/48
+          }
           handle @health {
             respond "younix proxy ok" 200
           }
 
           ${lib.concatStringsSep "\n" (lib.mapAttrsToList mkRouteBlock routes)}
 
-          # Drop requests for unconfigured subdomains without leaking information
+          # Drop requests for unconfigured subdomains or public requests to private routes
           handle {
             abort
           }

@@ -508,12 +508,11 @@ sudo ip6tables -L younix-tailscale-in -n -v
 `modules/proxy.nix` runs **Caddy** built with `github.com/caddy-dns/desec` to serve all future web apps over HTTPS using
 a single wildcard Let's Encrypt certificate (`*.<domain>`):
 
-- **Zero public ports:** DNS-01 validation updates `_acme-challenge` TXT records via the deSEC API; port `443` is
-  exposed on the local LAN (for split-horizon DNS without Tailscale) and `tailscale0` (never WAN).
+- **Fail-closed public/private isolation:** Routes default to `public = false` (restricted via Caddy `remote_ip` to RFC1918 LAN and Tailscale ranges; public internet IPs are aborted). Only services explicitly setting `public = true` (`jellyfin`, `auth`) are served to WAN clients arriving via router port `443`.
 - **Private domain & credentials:** Both `caddy.domain` and `caddy.desec_token` live encrypted in `secrets/secrets.yaml`
   and are rendered at runtime into `/run/secrets/rendered/caddy.env`.
 - **Adding a new service route:** Any NixOS service module simply declares
-  `younix.proxy.routes.<subdomain>.upstream = "127.0.0.1:<port>";` (with optional `extraConfig`) to inherit the wildcard
+  `younix.proxy.routes.<subdomain>.upstream = "127.0.0.1:<port>";` (with optional `public = true;` and `extraConfig`) to inherit the wildcard
   TLS cert and security headers automatically.
 
 ### Updating Caddy Secrets
@@ -571,6 +570,48 @@ curl -i https://health.<your-delegated-subdomain>
 # Confirm port 443 is allowed on tailscale0 and LAN
 sudo iptables -L younix-tailscale-in -n -v
 sudo iptables -L nixos-fw -n -v | grep 443
+```
+
+### Public Access for Selected Routes (`jellyfin` & `auth`) — DDNS, CrowdSec & EdgeRouter Port-Forward
+
+To allow access to **only** `jellyfin.<domain>` and `auth.<domain>` without Tailscale while keeping all other services (`photos`, `docs`, `files`, `status`, `*arr`, `health`) private:
+
+1. **Automated DDNS (`modules/ddns.nix`):** `younix-ddns.timer` runs every 5 minutes, checks your public IPv4 (`checkipv4.dedyn.io`), and updates **only** the `A` records in deSEC for `public = true` routes (`auth`, `jellyfin`). Your wildcard `*` stays pointed at `younix`'s private Tailscale IP, and your EdgeRouter split-horizon DNS keeps LAN traffic local.
+2. **Active Bot Defense (`modules/crowdsec.nix`):** `crowdsec` (LAPI on `127.0.0.1:8082` to avoid SABnzbd on `8080`) ingests `/var/log/caddy/access.log`, Jellyfin logs, and `sshd`, pulls the CrowdSec Community Blocklist via CAPI, whitelists LAN + Tailscale CIDRs, and feeds `crowdsec-firewall-bouncer` (`iptables`) to drop malicious IPs at the kernel firewall.
+3. **EdgeRouter X SFP Port-Forward (TCP `443` only — never `80`, `22`, `445`, or `8096`):**
+   Replace `<wan-if>` (e.g. `eth0` or `pppoe0`) and `<younix-lan-ip>`:
+   ```bash
+   configure
+   set port-forward auto-firewall enable
+   set port-forward hairpin-nat disable
+   set port-forward wan-interface <wan-if>
+   set port-forward lan-interface switch0
+   set port-forward rule 1 description "younix HTTPS (Caddy)"
+   set port-forward rule 1 forward-to address <younix-lan-ip>
+   set port-forward rule 1 forward-to port 443
+   set port-forward rule 1 original-port 443
+   set port-forward rule 1 protocol tcp
+   commit
+   save
+   exit
+   ```
+4. **App-Level Hardening Checklist:**
+   - **Jellyfin:** In **Dashboard → Networking → Known proxies**, add `127.0.0.1` so Jellyfin logs and locks out real external IPs. Under **Users**, hide your admin account from login screens and set failed-login lockout (e.g. `5` attempts).
+   - **Pocket ID (`auth`):** Confirm public user signups are disabled and restrict non-Jellyfin OIDC clients (`immich`, `paperless`, `filebrowser`, `beszel`) by user group so Jellyfin-only accounts cannot log into admin/personal services.
+
+```bash
+# Check DDNS & CrowdSec health
+systemctl status younix-ddns.timer crowdsec crowdsec-firewall-bouncer
+journalctl -u younix-ddns -n 20
+
+# Inspect CrowdSec parsers, bouncer registration, metrics, and active bans
+sudo cscli bouncers list
+sudo cscli collections list
+sudo cscli metrics
+sudo cscli decisions list
+
+# Verify Caddy logs show the REAL external client IP (not 192.168.x.x) when testing from cellular
+sudo tail -n 5 /var/log/caddy/access.log
 ```
 
 ---

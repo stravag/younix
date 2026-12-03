@@ -85,8 +85,10 @@ in
     };
   };
 
-  # Expose Pocket ID over HTTPS at https://auth.<domain> via Caddy (LAN + tailscale0).
+  # Expose Pocket ID over HTTPS at https://auth.<domain> via Caddy
+  # (public = true allows external Jellyfin OIDC passkey sign-ins via router port 443 + DDNS).
   younix.proxy.routes.auth = {
     upstream = "${host}:${toString port}";
+    public = true;
   };
 }
