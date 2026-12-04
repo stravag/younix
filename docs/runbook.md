@@ -3,6 +3,19 @@
 Day-to-day administration, storage maintenance, and failure recovery procedures for `younix`.
 For initial one-time OS and disk setup, see the [Bootstrap Guide](bootstrap.md).
 
+### Emergency Quick Jump
+
+| Emergency                                               | Go To                                                                                    |
+| :------------------------------------------------------ | :--------------------------------------------------------------------------------------- |
+| Accidental file deletion (before `04:00` SnapRAID sync) | [Scenario 3: Recover Deleted Files](#scenario-3-recovering-accidentally-deleted-files)   |
+| Restore file/folder from offsite Backblaze B2           | [12.1 Restore a File or Folder](#121-restore-a-file-or-folder-on-younix)                 |
+| Restore from B2 on another machine (no `younix`)        | [12.2 Standalone Restore](#122-standalone-restore-from-another-machine)                  |
+| Restore PostgreSQL (Immich / Paperless / Pocket ID)     | [12.3 Restore PostgreSQL Databases](#123-restore-postgresql-databases)                   |
+| Restore Jellyfin / `*arr` / Seerr state & SQLite DBs    | [12.4 Restore Jellyfin & SQLite Services](#124-restore-jellyfin-and-arr-sqlite-services) |
+| Full bare-metal recovery (NVMe + HDD total loss)        | [12.5 Full Bare-Metal Disaster Recovery](#125-full-bare-metal-disaster-recovery)         |
+| Failed data or parity HDD                               | [Section 5: Drive Failure & Recovery](#5-drive-failure-and-recovery-runbook)             |
+| Reinstalled NVMe (restore LUKS + `sops` keys)           | [Section 4: Keyfile Recovery](#4-keyfile-recovery-if-the-1-tb-nvme-is-reinstalled)       |
+
 ---
 
 ## 1. Day-to-Day GitOps Workflow (`comin`)
@@ -81,7 +94,7 @@ the last sync, protecting your parity against accidental `rm -rf` or app bugs.
    sudo snapraid diff
    ```
 2. **If the deletions were accidental:** Jump
-   to [Scenario 3: Recovering Accidentally Deleted Files](#scenario-3--recovering-accidentally-deleted-files-before-nightly-sync).
+   to [Scenario 3: Recovering Accidentally Deleted Files](#scenario-3-recovering-accidentally-deleted-files).
 3. **If the deletions were intentional** (e.g., cleaning up old media): Run a manual sync once to commit them to parity:
    ```bash
    sudo snapraid sync
@@ -204,7 +217,7 @@ sudo ls -la /run/secrets/
 
 ---
 
-## 5. Drive Failure & Recovery Runbook
+## 5. Drive Failure and Recovery Runbook
 
 ### Step 0 — Identify the Failed Drive
 
@@ -231,7 +244,7 @@ dmesg -T | grep -iE 'ata|sd[a-z]|ext4|i/o error' | tail -n 40
 
 ---
 
-### Scenario 1 — Replacing a Failed Data Drive (`d1`, `d2`, or `d3`)
+### Scenario 1: Replacing a Failed Data Drive
 
 Because `modules/storage.nix` uses `PARTLABEL` (`LUKS-DATA1`, `LUKS-DATA2`, `LUKS-DATA3`), **no Git changes are needed**
 when replacing a failed drive with one of equal or larger size *(note: any data drive must remain ≤ the parity drive
@@ -283,7 +296,12 @@ In the commands below, adjust `N` (`1`, `2`, or `3`) to match the failed data dr
    *(Depending on how full the 4 TB drive was, this can take several hours—run it inside `tmux` so an SSH disconnect
    won't interrupt it.)*
 
-6. **Verify recovered data, refresh MergerFS, and re-enable nightly sync:**
+6. **Restore exact original Unix ownership & permissions** *(SnapRAID does not store `uid`/`gid`/`mode`; `younix-perms` replays the nightly manifest from `/var/lib/snapraid/permissions.jsonl.zst`)*:
+   ```bash
+   sudo younix-perms restore "/mnt/disk${N}"
+   ```
+
+7. **Verify recovered data, refresh MergerFS, and re-enable nightly sync:**
    ```bash
    # Verify checksums of every recovered file on dN
    sudo snapraid -d "d${N}" -a check
@@ -301,7 +319,7 @@ In the commands below, adjust `N` (`1`, `2`, or `3`) to match the failed data dr
 
 ---
 
-### Scenario 2 — Replacing a Failed Parity Drive (`PARITY1`)
+### Scenario 2: Replacing a Failed Parity Drive
 
 A parity drive failure loses **zero user data**—your files remain intact on the data drives, you just have no parity
 redundancy until the replacement is synced.
@@ -351,23 +369,26 @@ redundancy until the replacement is synced.
 
 ---
 
-### Scenario 3 — Recovering Accidentally Deleted Files (Before Nightly Sync)
+### Scenario 3: Recovering Accidentally Deleted Files
 
 As long as `snapraid sync` has **not** run since the deletion:
 
 ```bash
-# Inspect deleted/missing files
+# 1. Inspect deleted/missing files
 sudo snapraid diff
 
-# Restore ALL deleted/missing files across the array:
+# 2. Restore ALL deleted/missing files across the array:
 sudo snapraid fix -m
+#    Or restore only a specific folder or file (path relative to disk root):
+#    sudo snapraid -f /share/Arzt/ fix
 
-# Or restore only a specific folder or file (path relative to disk root):
-sudo snapraid -f /photos/2026/ fix
+# 3. Restore exact original uid/gid/mode from the nightly SnapRAID permissions manifest:
+sudo younix-perms restore "/mnt/data/share/Arzt"
+#    (or pass `/mnt/data` to check/restore the entire pool)
 ```
 
 *(If nightly `snapraid sync` already committed the deletion, restore the file from your offsite `restic` backup —
-see [Section 12: Backups & Disaster Recovery](#12-backups--disaster-recovery-postgresqlbackup--restic).)*
+see [Section 12: Backups & Disaster Recovery](#12-backups-and-disaster-recovery).)*
 
 ---
 
@@ -388,8 +409,8 @@ sudo snapraid status
 ```
 
 If the same drive repeatedly develops bad blocks, check `sudo smartctl -a /dev/sdX`—it is likely beginning to fail and
-should be proactively replaced using [Scenario 1](#scenario-1--replacing-a-failed-data-drive-d1-d2-or-d3)
-or [Scenario 2](#scenario-2--replacing-a-failed-parity-drive-parity1).
+should be proactively replaced using [Scenario 1](#scenario-1-replacing-a-failed-data-drive)
+or [Scenario 2](#scenario-2-replacing-a-failed-parity-drive).
 
 ---
 
@@ -773,183 +794,235 @@ sudo intel_gpu_top
 
 ---
 
-## 12. Backups & Disaster Recovery (`postgresqlBackup` + `restic`)
+## 12. Backups and Disaster Recovery
 
-`modules/backups.nix` protects every piece of irreplaceable data and non-declarative service/host state using two
-coordinated nightly jobs aligned with the `04:00` SnapRAID window so sleeping HDDs wake up only once per night:
+Nightly schedule: **`03:00`** PostgreSQL `pg_dumpall` (NVMe + mirrored to `/mnt/data/backups/postgres`) → **`03:15`** atomic SQLite snapshots + encrypted Backblaze B2 `restic` backup (`restic-offsite`).
 
-- **`03:00` — Local PostgreSQL Dumps (`postgresqlBackup` + `younix-postgres-hdd-sync`)**:
-    - Runs `pg_dumpall` compressed with `zstd` (`backupAll = true`, capturing all databases, roles, and permissions —
-      including Immich today and Paperless-ngx automatically once `T-016` is deployed) to
-      `/var/backup/postgresql/all.sql.zstd` on the 1 TB NVMe SSD.
-    - Immediately mirrors the dumps onto `/mnt/data/backups/postgres/` on the MergerFS HDD pool (giving local SnapRAID
-      parity protection at `04:00` and instant local recovery if the NVMe SSD ever fails, while keeping
-      `systemd-tmpfiles` strictly on NVMe so boot never races `/mnt/data`).
-- **`03:15` — Encrypted Offsite S3 Backup (`restic-backups-offsite` / `restic-offsite`)**:
-    - Verifies `/mnt/data` is mounted (aborting with exit code `1` if unmounted so `restic` never creates an incomplete
-      snapshot or prunes healthy snapshots).
-    - Creates atomic, online-consistent SQLite `.backup` snapshots of Jellyfin's live databases
-      (`/var/lib/jellyfin/data/*.db` → `/var/backup/jellyfin/*.db`) without stopping Jellyfin.
-    - Encrypts client-side (AES-256 / Poly1305-AES) and uploads deduplicated chunks to an S3-compatible bucket
-      (`initialize = true` creates the repo automatically on first run).
-    - Applies snapshot retention (`7` daily, `4` weekly, `12` monthly, `3` yearly) and verifies full index/snapshot
-      metadata plus a random `500 MB` subset of remote pack files (`~15 GB/month` bounded egress).
-    - Cgroup-bounded (`Nice=10`, `CPUQuota=200%`, `MemoryHigh=1500M`, `MemoryMax=2500M`, `GOMEMLIMIT=1200MiB`) so large
-      initial uploads never starve SSH, Samba, Jellyfin, or Immich.
+---
 
-### What Is Backed Up vs. Excluded
-
-| Included (Irreplaceable & Non-Declarative)                                               | Excluded (Declarative, Bulk, or Regenerable)                                         |
-| :--------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| `/mnt/data/photos` (Samba family photo archive)                                          | `/mnt/data/media` (bulk movies/TV/music)                                             |
-| `/mnt/data/immich` (uploads, libraries, profiles, DB dumps)                              | `/var/lib/immich/{thumbs,encoded-video}` & `/mnt/data/immich/{thumbs,encoded-video}` |
-| `/mnt/data/documents` (documents / future Paperless originals)                           | `/var/cache/jellyfin` & `/var/lib/jellyfin/{log,metadata,transcodes}`                |
-| `/mnt/data/share` (general Samba shared files)                                           | Live `/var/lib/jellyfin/data/*.db*` (captured atomically in `/var/backup/jellyfin`)  |
-| `/mnt/data/users` (auto-included if `personalShare = true`)                              | Live `/var/lib/postgresql` & Redis (captured consistently via `pg_dumpall`)          |
-| `/mnt/data/backups/postgres` (`pg_dumpall` `.sql.zstd` dumps)                            | NixOS system config & packages (declaratively rebuilt from GitHub)                   |
-| `/var/backup/jellyfin` + `/var/lib/jellyfin` (`config/`, `root/`, `plugins/`, playlists) | macOS Finder clutter (`.DS_Store`, `._*`, `.Spotlight-V100`, `.Trashes`)             |
-| `/var/lib/tailscale` (node identity — preserves `100.x.y.z` IP)                          |                                                                                      |
-| `/var/lib/caddy` (issued wildcard ACME TLS certificates)                                 |                                                                                      |
-| `/var/lib/paperless` (auto-included once `T-016` is enabled)                             |                                                                                      |
-
-### Configuring or Rotating Backblaze B2 Credentials (`sops-nix`)
-
-#### One-Time Backblaze B2 (EU Central) Bucket Setup
-
-1. Create a Backblaze B2 account in the **EU Central** region (selected during sign-up).
-2. Under **Buckets → Create a Bucket**:
-    - **Files in Bucket are:** `Private`
-    - **Lifecycle Settings** *(important)*: After creating the bucket, set **Lifecycle Settings** to
-      **`Keep only the last version of the file`** (otherwise B2 retains deleted pack versions when `restic prune` runs
-      and bills for them indefinitely).
-    - Note the bucket's **Endpoint** (e.g., `s3.eu-central-003.backblazeb2.com`).
-3. Under **Application Keys → Add a New Application Key**:
-    - Scope it to **only** your backup bucket (`Allow access to Bucket(s): <bucket-name>`), **Read and Write** (never
-      use the Master Application Key).
-    - Copy the generated **`keyID`** and **`applicationKey`** immediately (the `applicationKey` is shown only once).
-
-#### Adding Secrets to `secrets/secrets.yaml` (on macOS)
-
-Generate a strong repository encryption password on your Mac (`openssl rand -base64 32`), then add the `restic` block to
-`secrets/secrets.yaml`:
+### 12.1 Restore a File or Folder (on `younix`)
 
 ```bash
-sops secrets/secrets.yaml
-```
-
-```yaml
-restic:
-  repository: s3:https://s3.eu-central-003.backblazeb2.com/<bucket-name>
-  password: <strong-random-restic-encryption-password>
-  aws_access_key_id: <b2-keyID>
-  aws_secret_access_key: <b2-applicationKey>
-```
-
-*(Restic's S3 backend expects the standard `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` variable names even when
-talking to Backblaze B2.)*
-
-> **Important — Password Manager Backup:** Save a copy of your `restic` `repository`, `password`, and Backblaze B2
-> Application Key in your password manager alongside `/etc/keys/hdd.key`, `/etc/keys/sops.key`, and your macOS `age`
-> key.
-> If `younix` and your home are ever lost simultaneously (fire/theft), you need those credentials to decrypt and restore
-> directly from Backblaze B2 onto a new machine.
-
-### Operations & Verification Cheatsheet
-
-NixOS installs a pre-authenticated `restic-offsite` wrapper (`sudo restic-offsite ...`) that automatically loads
-`/run/secrets/restic/*` and `/run/secrets/rendered/restic-offsite.env`:
-
-```bash
-# Check scheduled backup timers (03:00 PostgreSQL, 03:15 offsite restic)
-systemctl list-timers 'postgresqlBackup*' 'restic-backups-*'
-
-# Trigger a consistent PostgreSQL dump + HDD mirror manually
-sudo systemctl start postgresqlBackup
-ls -lh /var/backup/postgresql /mnt/data/backups/postgres
-
-# Trigger an immediate offsite backup + retention prune + 500 MB integrity check
-# (Run inside tmux on the very first run if uploading a large photo library)
-sudo systemctl start restic-backups-offsite
-journalctl -u restic-backups-offsite -f
-
-# Inspect remote snapshots, repository size, and contents
+# 1. List snapshots (use `latest` or a specific snapshot ID)
 sudo restic-offsite snapshots
-sudo restic-offsite stats
-sudo restic-offsite ls latest | head -n 40
 
-# Run a full remote data-pack verification on demand (downloads all packs)
-sudo restic-offsite check --read-data
-```
-
-### Restore Procedures
-
-#### 1. Restore a Specific File or Folder (Non-Destructive Test or Accidental Deletion)
-
-```bash
-# Search snapshots for a filename or path
+# 2. (Optional) Search for a path or filename
 sudo restic-offsite find "IMG_1234*"
 
-# Restore a single file or directory from the latest snapshot into /tmp/restore-test
+# 3. Restore to /tmp/restore-test first (never overwrite live data blindly)
 sudo rm -rf /tmp/restore-test
 sudo restic-offsite restore latest \
   --target /tmp/restore-test \
-  --include "/mnt/data/photos"
-ls -la /tmp/restore-test/mnt/data/photos
+  --include "/mnt/data/photos/2026"
+
+# 4. Inspect, copy back what you need, then clean up
+ls -la /tmp/restore-test/mnt/data/photos/2026
+# sudo cp -a /tmp/restore-test/mnt/data/photos/2026/IMG_1234.JPG /mnt/data/photos/2026/
+sudo rm -rf /tmp/restore-test
 ```
 
-*(Replace `latest` with any specific snapshot ID from `sudo restic-offsite snapshots` to restore an older point-in-time
-version.)*
+---
 
-#### 2. Restore PostgreSQL Databases (Immich / Paperless)
+### 12.2 Standalone Restore from Another Machine
+
+Use this if `younix` is gone or unreachable. Requires `restic` (`brew install restic` on macOS, or `nix shell nixpkgs#restic` on Linux) and the 4 `restic` values saved in your password manager.
 
 ```bash
-# 1. Stop dependent apps so no active connections hold locks
-sudo systemctl stop immich-server immich-machine-learning
+# 1. Load credentials without writing secrets to shell history (works in zsh & bash)
+printf 'RESTIC_REPOSITORY: '; read -r RESTIC_REPOSITORY
+printf 'RESTIC_PASSWORD: '; read -rs RESTIC_PASSWORD; echo
+printf 'AWS_ACCESS_KEY_ID: '; read -r AWS_ACCESS_KEY_ID
+printf 'AWS_SECRET_ACCESS_KEY: '; read -rs AWS_SECRET_ACCESS_KEY; echo
+export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
-# 2. If restoring from S3 rather than local /mnt/data/backups/postgres:
+# 2. List snapshots and restore what you need
+restic snapshots
+rm -rf /tmp/restic-standalone
+restic restore latest \
+  --target /tmp/restic-standalone \
+  --include "/mnt/data/backups/postgres"
+
+# 3. Inspect and clean up credentials + temp dir when done
+ls -la /tmp/restic-standalone/mnt/data/backups/postgres
+rm -rf /tmp/restic-standalone
+unset RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+```
+
+---
+
+### 12.3 Restore PostgreSQL Databases
+
+> **Warning:** Replaying `all.sql.zstd` replaces **all** PostgreSQL databases (`immich`, `paperless`, `pocket-id`).
+
+```bash
+# 1. Stop every service connected to PostgreSQL
+sudo systemctl stop immich-server immich-machine-learning \
+  paperless-web paperless-task-queue paperless-consumer paperless-scheduler \
+  pocket-id
+
+# 2. Pick dump source:
+#    Option A — Local HDD mirror (fastest, from last 03:00):
+DUMP=/mnt/data/backups/postgres/all.sql.zstd
+#    Option B — Pull from Backblaze B2 instead (replace `latest` with snapshot ID if needed):
+#    sudo rm -rf /tmp/pg-restore
 #    sudo restic-offsite restore latest --target /tmp/pg-restore --include /mnt/data/backups/postgres
+#    DUMP=/tmp/pg-restore/mnt/data/backups/postgres/all.sql.zstd
 
-# 3. Inspect and replay the compressed pg_dumpall archive into PostgreSQL
-zstdcat /mnt/data/backups/postgres/all.sql.zstd | sudo -u postgres psql -v ON_ERROR_STOP=0 postgres
+# 3. Verify archive integrity before touching PostgreSQL
+zstd -t "$DUMP"
 
-# 4. Start services back up
-sudo systemctl start immich-machine-learning immich-server
+# 4. Drop existing app databases so pg_dumpall replays cleanly, then restore
+for db in immich paperless pocket-id; do
+  sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE);"
+done
+zstdcat "$DUMP" | sudo -u postgres psql -v ON_ERROR_STOP=0 postgres
+
+# 5. Start services back up and clean up
+sudo systemctl start immich-machine-learning immich-server \
+  paperless-web paperless-task-queue paperless-consumer paperless-scheduler \
+  pocket-id
+sudo rm -rf /tmp/pg-restore
+
+# 6. Verify services are active
+systemctl is-active postgresql immich-server paperless-web pocket-id
 ```
 
-#### 3. Restore Jellyfin State & SQLite Databases
+---
+
+### 12.4 Restore Jellyfin and Arr SQLite Services
 
 ```bash
+# 1. Stop Jellyfin
 sudo systemctl stop jellyfin
 
-# Restore /var/lib/jellyfin and atomic SQLite snapshots (/var/backup/jellyfin) in place
+# 2. Restore /var/lib/jellyfin and atomic SQLite snapshots (/var/backup/jellyfin)
 sudo restic-offsite restore latest \
   --target / \
   --include /var/lib/jellyfin \
   --include /var/backup/jellyfin
 
-# Copy the atomic SQLite snapshots back into Jellyfin's data directory
+# 3. Remove stale WAL/SHM files and install the consistent SQLite DBs
 sudo rm -f /var/lib/jellyfin/data/*.db-wal /var/lib/jellyfin/data/*.db-shm
 sudo install -m 0644 -o jellyfin -g jellyfin /var/backup/jellyfin/*.db /var/lib/jellyfin/data/
 
+# 4. Start Jellyfin and verify
 sudo systemctl start jellyfin
+systemctl is-active jellyfin
 ```
 
-#### 4. Full Bare-Metal Disaster Recovery (Total NVMe + HDD Loss)
+**Same pattern for `*arr` & Seerr** (stop unit → restore state dir + backup dir → remove `*-wal`/`*-shm` → `install -m 0644` DBs → start unit):
 
-1. Follow the [Bootstrap Guide](bootstrap.md) to install NixOS from `github:stravag/younix#younix`, restore
-   `/etc/keys/hdd.key` and `/etc/keys/sops.key` from your password manager
-   ([Section 4](#4-keyfile-recovery-if-the-1-tb-nvme-is-reinstalled)), and mount the new MergerFS `/mnt/data` pool.
-2. Stop stateful app services before restoring data over `/var/lib` and `/mnt/data`:
+| Service    | State Dir                   | Atomic SQLite Backup Dir        | Live DB Dir & Owner                                  |
+| :--------- | :-------------------------- | :------------------------------ | :--------------------------------------------------- |
+| `radarr`   | `/var/lib/radarr`           | `/var/backup/arr/radarr/*.db`   | `/var/lib/radarr/.config/Radarr/` (`radarr:media`)   |
+| `sonarr`   | `/var/lib/sonarr`           | `/var/backup/arr/sonarr/*.db`   | `/var/lib/sonarr/.config/NzbDrone/` (`sonarr:media`) |
+| `prowlarr` | `/var/lib/private/prowlarr` | `/var/backup/arr/prowlarr/*.db` | `/var/lib/private/prowlarr/` (`root:root`)           |
+| `seerr`    | `/var/lib/private/seerr`    | `/var/backup/seerr/*.sqlite3`   | `/var/lib/private/seerr/db/` (`root:root`)           |
+
+---
+
+### 12.5 Full Bare-Metal Disaster Recovery
+
+1. **Install NixOS & restore keys:** Follow [Bootstrap Guide](bootstrap.md) to install `github:stravag/younix#younix`, restore `/etc/keys/hdd.key` and `/etc/keys/sops.key` ([Section 4](#4-keyfile-recovery-if-the-1-tb-nvme-is-reinstalled)), and mount `/mnt/data`.
+2. **Stop all stateful services:**
    ```bash
-   sudo systemctl stop immich-server immich-machine-learning jellyfin caddy tailscaled
+   sudo systemctl stop immich-server immich-machine-learning \
+     paperless-web paperless-task-queue paperless-consumer paperless-scheduler \
+     pocket-id jellyfin radarr sonarr prowlarr sabnzbd seerr caddy tailscaled
    ```
-3. Restore the full snapshot into `/` (inside `tmux`):
+3. **Restore full snapshot into `/` (run inside `tmux`):**
    ```bash
    sudo restic-offsite restore latest --target /
+   ```
+4. **Install atomic SQLite snapshots & replay PostgreSQL:**
+   ```bash
+   # Jellyfin SQLite
+   sudo rm -f /var/lib/jellyfin/data/*.db-wal /var/lib/jellyfin/data/*.db-shm
    sudo install -m 0644 -o jellyfin -g jellyfin /var/backup/jellyfin/*.db /var/lib/jellyfin/data/
+
+   # *arr & Seerr SQLite
+   sudo rm -f /var/lib/radarr/.config/Radarr/*.db-{wal,shm} /var/lib/sonarr/.config/NzbDrone/*.db-{wal,shm} \
+     /var/lib/private/prowlarr/*.db-{wal,shm} /var/lib/private/seerr/db/*.sqlite3-{wal,shm}
+   sudo install -m 0644 -o radarr -g media /var/backup/arr/radarr/*.db /var/lib/radarr/.config/Radarr/
+   sudo install -m 0644 -o sonarr -g media /var/backup/arr/sonarr/*.db /var/lib/sonarr/.config/NzbDrone/
+   sudo install -m 0644 -o root -g root /var/backup/arr/prowlarr/*.db /var/lib/private/prowlarr/
+   sudo install -m 0644 -o root -g root /var/backup/seerr/*.sqlite3 /var/lib/private/seerr/db/
+
+   # PostgreSQL (Immich, Paperless-ngx, Pocket ID)
+   for db in immich paperless pocket-id; do
+     sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE);"
+   done
    zstdcat /mnt/data/backups/postgres/all.sql.zstd | sudo -u postgres psql -v ON_ERROR_STOP=0 postgres
    ```
-4. Reboot (`sudo reboot`) and verify `tailscale status`, `caddy`, `jellyfin`, `immich-server`, and `sudo snapraid sync`.
+5. **Reboot & verify:**
+   ```bash
+   sudo reboot
+   # After reboot:
+   systemctl --failed
+   tailscale status
+   sudo snapraid sync
+   ```
+
+---
+
+### 12.6 Non-Destructive Restore Drill
+
+Verifies Backblaze B2 backups, PostgreSQL dump integrity, Jellyfin SQLite integrity, and standalone password-manager credentials without touching live data.
+
+```bash
+# Run on younix:
+DRILL=/tmp/restore-drill
+sudo rm -rf "$DRILL"
+
+# 1. File + PostgreSQL + Jellyfin restore from B2 via restic-offsite
+sudo restic-offsite snapshots --latest 3
+sudo restic-offsite restore latest --target "$DRILL" \
+  --include /mnt/data/backups/postgres \
+  --include /var/backup/jellyfin \
+  --include /var/lib/jellyfin/config
+
+# 2. Verify PostgreSQL dump integrity & confirm all 3 databases are present
+zstd -t "$DRILL/mnt/data/backups/postgres/all.sql.zstd"
+zstdcat "$DRILL/mnt/data/backups/postgres/all.sql.zstd" | grep -E '^CREATE DATABASE '
+
+# 3. Verify Jellyfin SQLite databases & config files
+ls -la "$DRILL/var/lib/jellyfin/config"
+for db in "$DRILL"/var/backup/jellyfin/*.db; do
+  echo "=== $(basename "$db") ==="
+  sqlite3 "$db" "PRAGMA integrity_check;"
+done
+
+# 4. Clean up
+sudo rm -rf "$DRILL"
+```
+
+Then run **[12.2 Standalone Restore](#122-standalone-restore-from-another-machine)** from your Mac (or a separate shell on `younix`) using the credentials from your password manager to verify you can still decrypt B2 backups without `younix`.
+
+---
+
+### 12.7 Routine Checks and Backup Reference
+
+```bash
+# Timers & manual runs
+systemctl list-timers 'postgresqlBackup*' 'restic-backups-*'
+sudo systemctl start postgresqlBackup
+sudo systemctl start restic-backups-offsite && journalctl -u restic-backups-offsite -f
+
+# Remote repo status & full pack verification (downloads all packs)
+sudo restic-offsite snapshots
+sudo restic-offsite stats
+sudo restic-offsite check --read-data
+```
+
+- **Retention & checks (`modules/backups.nix`):** `7` daily / `4` weekly / `12` monthly / `3` yearly; nightly `check --with-cache --read-data-subset=500M`; aborts if `/mnt/data` is unmounted.
+- **Rotating Backblaze B2 credentials:** Edit `restic.{repository,password,aws_access_key_id,aws_secret_access_key}` via `sops secrets/secrets.yaml` (bucket must use **Lifecycle: Keep only the last version of the file** and a bucket-scoped Read/Write Application Key), commit/push, and update your password manager copy.
+
+| Backed Up                                                                                                                                  | Excluded (Declarative, Bulk, or Regenerable)                                           |
+| :----------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
+| `/mnt/data/{photos,immich,documents,share}` (+ `/mnt/data/users` if enabled)                                                               | `/mnt/data/media` (bulk movies/TV/music)                                               |
+| `/mnt/data/backups/postgres` (`all.sql.zstd` for Immich, Paperless, Pocket ID)                                                             | `/var/lib/immich/{thumbs,encoded-video}` & live `/var/lib/postgresql`                  |
+| `/var/backup/{jellyfin,arr,seerr}` + `/var/lib/{jellyfin,radarr,sonarr,sabnzbd,paperless,pocket-id}` + `/var/lib/private/{prowlarr,seerr}` | Logs, transcodes, artwork caches (`MediaCover`, `metadata`), live `*.db*`/`*.sqlite3*` |
+| `/var/lib/tailscale`, `/var/lib/caddy`                                                                                                     | NixOS config/packages (rebuilt from GitHub), macOS `.DS_Store` / `._*`                 |
 
 ---
 

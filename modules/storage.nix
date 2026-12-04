@@ -40,6 +40,172 @@ let
 
   allDisks = parityDisks ++ dataDisks;
   allMountPoints = map (d: d.mountPoint) allDisks;
+  dataMountPoints = map (d: d.mountPoint) dataDisks;
+
+  younixPerms = pkgs.writeScriptBin "younix-perms" ''
+    #!${pkgs.python3}/bin/python3
+    import json
+    import os
+    import stat
+    import subprocess
+    import sys
+
+    DATA_MOUNTS = ${builtins.toJSON dataMountPoints}
+    VALID_ROOTS = ["/mnt/data"] + DATA_MOUNTS
+    MANIFEST = "/var/lib/snapraid/permissions.jsonl.zst"
+    ZSTD = "${pkgs.zstd}/bin/zstd"
+    SKIP_TOP = {"lost+found"}
+    SKIP_REL = {"media/downloads"}
+
+
+    def should_skip(rel: str) -> bool:
+        base = os.path.basename(rel)
+        if base.startswith(".snapraid.content"):
+            return True
+        if rel in SKIP_TOP or rel in SKIP_REL:
+            return True
+        return False
+
+
+    def cmd_save() -> None:
+        missing = [mp for mp in DATA_MOUNTS if not os.path.ismount(mp)]
+        if missing:
+            print(f"ERROR: data disk(s) not mounted: {', '.join(missing)}", file=sys.stderr)
+            sys.exit(1)
+
+        os.makedirs(os.path.dirname(MANIFEST), exist_ok=True)
+        tmp = MANIFEST + ".tmp"
+        seen: dict[str, tuple[int, int, int]] = {}
+
+        for mp in DATA_MOUNTS:
+            for dirpath, dirnames, filenames in os.walk(mp, followlinks=False):
+                rel_dir = os.path.relpath(dirpath, mp)
+                if rel_dir != ".":
+                    if should_skip(rel_dir):
+                        dirnames[:] = []
+                        continue
+                    try:
+                        st = os.lstat(dirpath)
+                        if not stat.S_ISLNK(st.st_mode):
+                            seen[rel_dir] = (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode))
+                    except OSError:
+                        pass
+
+                dirnames[:] = [
+                    d for d in dirnames
+                    if not should_skip(d if rel_dir == "." else f"{rel_dir}/{d}")
+                ]
+
+                for name in filenames:
+                    rel = name if rel_dir == "." else f"{rel_dir}/{name}"
+                    if should_skip(rel):
+                        continue
+                    full = os.path.join(dirpath, name)
+                    try:
+                        st = os.lstat(full)
+                        if not stat.S_ISLNK(st.st_mode):
+                            seen[rel] = (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode))
+                    except OSError:
+                        pass
+
+        proc = subprocess.Popen(
+            [ZSTD, "-q", "-f", "-T1", "-o", tmp],
+            stdin=subprocess.PIPE,
+            text=True,
+        )
+        assert proc.stdin is not None
+        for rel in sorted(seen):
+            uid, gid, mode = seen[rel]
+            proc.stdin.write(json.dumps([rel, uid, gid, mode]) + "\n")
+        proc.stdin.close()
+        if proc.wait() != 0:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            print("ERROR: zstd compression failed.", file=sys.stderr)
+            sys.exit(1)
+
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, MANIFEST)
+        size_kib = os.path.getsize(MANIFEST) // 1024
+        print(f"Saved permissions for {len(seen)} items to {MANIFEST} ({size_kib} KiB).")
+
+
+    def resolve_target(target: str) -> tuple[str, str]:
+        norm = os.path.normpath(target)
+        for root in VALID_ROOTS:
+            if norm == root:
+                return root, "."
+            if norm.startswith(root + "/"):
+                return root, os.path.relpath(norm, root)
+        print(
+            f"ERROR: target must be under one of: {', '.join(VALID_ROOTS)}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+    def cmd_restore(target: str) -> None:
+        if not os.path.isfile(MANIFEST):
+            print(f"ERROR: manifest not found at {MANIFEST}. Run 'sudo younix-perms save' first.", file=sys.stderr)
+            sys.exit(1)
+
+        root, rel_target = resolve_target(target)
+        prefix = "" if rel_target == "." else rel_target + "/"
+
+        proc = subprocess.Popen(
+            [ZSTD, "-dcq", MANIFEST],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert proc.stdout is not None
+
+        fixed = 0
+        matched = 0
+        for line in proc.stdout:
+            rel, uid, gid, mode = json.loads(line)
+            if rel_target != "." and rel != rel_target and not rel.startswith(prefix):
+                continue
+
+            full = os.path.join(root, rel)
+            try:
+                st = os.lstat(full)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                continue
+
+            cur_mode = stat.S_IMODE(st.st_mode)
+            changed = False
+            if st.st_uid != uid or st.st_gid != gid:
+                os.chown(full, uid, gid)
+                changed = True
+                # chown clears setuid/setgid bits on Linux; re-read mode before comparing
+                cur_mode = stat.S_IMODE(os.lstat(full).st_mode)
+            if cur_mode != mode:
+                os.chmod(full, mode)
+                changed = True
+
+            if changed:
+                fixed += 1
+            else:
+                matched += 1
+
+        if proc.wait() != 0:
+            print("ERROR: failed reading permissions manifest.", file=sys.stderr)
+            sys.exit(1)
+
+        print(f"Restored uid/gid/mode on {fixed} item(s) under {target} ({matched} already matched).")
+
+
+    if len(sys.argv) < 2 or sys.argv[1] not in ("save", "restore"):
+        print("Usage: younix-perms save | restore [PATH]", file=sys.stderr)
+        sys.exit(2)
+
+    if sys.argv[1] == "save":
+        cmd_save()
+    else:
+        cmd_restore(sys.argv[2] if len(sys.argv) > 2 else "/mnt/data")
+  '';
 
   # Abort automated nightly `snapraid sync` if more than this many files were
   # removed since the last sync, protecting parity against accidental mass deletion.
@@ -181,6 +347,7 @@ in
     mergerfs-tools
     snapraid
     parted
+    younixPerms
   ];
 
   # Unlock LUKS2 HDDs in Stage 2 via systemd-cryptsetup-generator.
@@ -281,6 +448,19 @@ in
   systemd.services.snapraid-sync = {
     requires = [ "snapraid-precheck.service" ];
     after = [ "snapraid-precheck.service" ];
+  };
+
+  # Snapshot exact per-file uid/gid/mode across all data disks right after nightly
+  # snapraid-sync (while HDDs are already awake) so `sudo younix-perms restore <path>`
+  # can restore original ownership & permissions after any `snapraid fix`.
+  systemd.services.younix-perms-save = {
+    description = "Snapshot array file ownership and permissions for SnapRAID recovery";
+    after = [ "snapraid-sync.service" ];
+    wantedBy = [ "snapraid-sync.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${younixPerms}/bin/younix-perms save";
+    };
   };
 
   systemd.services.snapraid-scrub = {

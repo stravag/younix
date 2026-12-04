@@ -147,6 +147,8 @@ in
 {
   environment.systemPackages = [
     pkgs.restic
+    pkgs.zstd
+    pkgs.sqlite
   ];
 
   # ---------------------------------------------------------------------------
