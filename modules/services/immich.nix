@@ -210,6 +210,8 @@ in
         mobileOverrideEnabled = false;
         storageLabelClaim = "preferred_username";
       };
+      # Since OAuth/OIDC is enabled no need for password login.
+      passwordLogin.enabled = false;
     };
 
     # Ensure VA-API/oneVPL unambiguously select Intel iHD inside immich-server.
