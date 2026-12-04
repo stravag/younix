@@ -85,6 +85,7 @@ in
       PAPERLESS_URL=https://docs.${config.sops.placeholder."caddy/domain"}
       PAPERLESS_SECRET_KEY=${config.sops.placeholder."paperless/secret_key"}
       PAPERLESS_SOCIALACCOUNT_PROVIDERS={"openid_connect":{"OAUTH_PKCE_ENABLED":true,"SCOPE":["openid","profile","email","groups"],"APPS":[{"provider_id":"pocket-id","name":"Pocket ID","client_id":"${config.sops.placeholder."paperless/oidc_client_id"}","settings":{"server_url":"https://auth.${config.sops.placeholder."caddy/domain"}/.well-known/openid-configuration"}}]}}
+      PAPERLESS_DISABLE_REGULAR_LOGIN=true
     '';
   };
 
