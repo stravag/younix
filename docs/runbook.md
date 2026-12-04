@@ -806,19 +806,19 @@ Nightly schedule: **`03:00`** PostgreSQL `pg_dumpall` (NVMe + mirrored to `/mnt/
 # 1. List snapshots (use `latest` or a specific snapshot ID)
 sudo restic-offsite snapshots
 
-# 2. (Optional) Search for a path or filename
+# 2. (Optional) Search for a filename or path
 sudo restic-offsite find "IMG_1234*"
 
-# 3. Restore to /tmp/restore-test first (never overwrite live data blindly)
+# 3A. Safe preview into /tmp/restore-test (snapshot:subpath avoids nested /mnt/data/... dirs)
 sudo rm -rf /tmp/restore-test
-sudo restic-offsite restore latest \
-  --target /tmp/restore-test \
-  --include "/mnt/data/photos/2026"
+sudo restic-offsite restore "latest:/mnt/data/share/Arzt" --target /tmp/restore-test
+sudo ls -la /tmp/restore-test
+# Copy back a specific file preserving original uid/gid/mode:
+# sudo cp -a "/tmp/restore-test/my-file.pdf" "/mnt/data/share/Arzt/"
+sudo rm -rf /tmp/restore-test
 
-# 4. Inspect, copy back what you need, then clean up
-ls -la /tmp/restore-test/mnt/data/photos/2026
-# sudo cp -a /tmp/restore-test/mnt/data/photos/2026/IMG_1234.JPG /mnt/data/photos/2026/
-sudo rm -rf /tmp/restore-test
+# 3B. Or restore directly in place (ALWAYS use `--target /` with `--include` — never `--target /mnt/data/...`)
+# sudo restic-offsite restore latest --target / --include "/mnt/data/share/Arzt/my-file.pdf"
 ```
 
 ---
@@ -835,15 +835,13 @@ printf 'AWS_ACCESS_KEY_ID: '; read -r AWS_ACCESS_KEY_ID
 printf 'AWS_SECRET_ACCESS_KEY: '; read -rs AWS_SECRET_ACCESS_KEY; echo
 export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
-# 2. List snapshots and restore what you need
+# 2. List snapshots and restore what you need (snapshot:subpath extracts flat into --target)
 restic snapshots
 rm -rf /tmp/restic-standalone
-restic restore latest \
-  --target /tmp/restic-standalone \
-  --include "/mnt/data/backups/postgres"
+restic restore "latest:/mnt/data/backups/postgres" --target /tmp/restic-standalone
 
 # 3. Inspect and clean up credentials + temp dir when done
-ls -la /tmp/restic-standalone/mnt/data/backups/postgres
+ls -la /tmp/restic-standalone
 rm -rf /tmp/restic-standalone
 unset RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 ```
