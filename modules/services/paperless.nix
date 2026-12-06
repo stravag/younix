@@ -285,8 +285,38 @@ in
     };
   };
 
-  # Register Paperless-ngx HTTPS route (https://docs.<domain>, private LAN + Tailscale).
-  younix.access.routes.docs = {
-    upstream = "${host}:${toString port}";
+  # Register Paperless-ngx HTTPS route (https://docs.<domain>) and CrowdSec whitelist.
+  # Hardened for public exposure:
+  # - Regular login is disabled (`PAPERLESS_DISABLE_REGULAR_LOGIN=true`, passkey Pocket ID OIDC)
+  # - Break-glass password endpoints (`/admin/*` Django admin and `/api/token/*` password-to-token
+  #   exchange) are restricted strictly to LAN + Tailscale so bots cannot brute-force `admin`.
+  younix.access = {
+    routes.docs = {
+      upstream = "${host}:${toString port}";
+      allowPublic = true;
+      extraConfig = ''
+        @paperless_password_endpoints {
+          path /admin /admin/* /api/token /api/token/*
+          not remote_ip private_ranges 100.64.0.0/10 fd7a:115c:a1e0::/48
+        }
+        handle @paperless_password_endpoints {
+          abort
+        }
+      '';
+    };
+
+    crowdsec.whitelists = [
+      {
+        name = "younix/paperless-whitelist";
+        description = "Prevent false-positive http-crawl-non_statics bans while scrolling Paperless thumbnails & previews";
+        filter = "evt.Meta.log_type == 'http_access-log'";
+        whitelist = {
+          reason = "Paperless-ngx authenticated document thumbnail, preview, and metadata traffic";
+          expression = [
+            "evt.Meta.target_fqdn startsWith 'docs.' && evt.Meta.http_status in ['200', '201', '204', '206', '304'] && (evt.Meta.http_path startsWith '/api/documents/' || evt.Meta.http_path startsWith '/api/tags/' || evt.Meta.http_path startsWith '/api/correspondents/' || evt.Meta.http_path startsWith '/api/document_types/' || evt.Meta.http_path startsWith '/api/saved_views/' || evt.Meta.http_path startsWith '/api/storage_paths/')"
+          ];
+        };
+      }
+    ];
   };
 }

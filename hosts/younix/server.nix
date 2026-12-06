@@ -29,6 +29,7 @@
       "jellyfin" # Jellyfin media server (`modules/services/jellyfin.nix`)
       "status"   # Beszel metrics & logs (`modules/services/beszel.nix` — OIDC-only, Break-Glass /_/ LAN+TS only)
       "photos"   # Immich photos & videos (`modules/services/immich.nix` — OIDC-only + CrowdSec whitelist)
+      "docs"     # Paperless-ngx (`modules/services/paperless.nix` — OIDC-only, Break-Glass /admin & /api/token LAN+TS only)
     ];
   };
 
