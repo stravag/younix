@@ -214,9 +214,11 @@ in
       passwordLogin.enabled = false;
     };
 
-    # Ensure VA-API/oneVPL unambiguously select Intel iHD inside immich-server.
+    # Ensure VA-API/oneVPL unambiguously select Intel iHD inside immich-server,
+    # and trust local Caddy's X-Forwarded-For header so Immich logs real client IPs.
     environment = {
       LIBVA_DRIVER_NAME = "iHD";
+      IMMICH_TRUSTED_PROXIES = "127.0.0.1";
     };
   };
 
@@ -305,10 +307,28 @@ in
     };
   };
 
-  # Register Immich HTTPS route (https://photos.<domain>, private by default).
+  # Register Immich HTTPS route (https://photos.<domain>) and CrowdSec false-positive
+  # whitelist for high-frequency authenticated timeline/thumbnail/mobile-upload traffic.
   # Caddy v2 has unlimited request body size, no read/write transport timeout, and
   # automatic WebSocket support by default for large mobile video uploads.
-  younix.access.routes.photos = {
-    upstream = "127.0.0.1:2283";
+  younix.access = {
+    routes.photos = {
+      upstream = "127.0.0.1:2283";
+      allowPublic = true;
+    };
+
+    crowdsec.whitelists = [
+      {
+        name = "younix/immich-whitelist";
+        description = "Prevent false-positive http-crawl-non_statics bans during Immich timeline scrolling and mobile backups";
+        filter = "evt.Meta.log_type == 'http_access-log'";
+        whitelist = {
+          reason = "Immich authenticated asset, thumbnail, timeline, and sync traffic";
+          expression = [
+            "evt.Meta.target_fqdn startsWith 'photos.' && evt.Meta.http_status in ['200', '201', '204', '206', '304'] && (evt.Meta.http_path startsWith '/api/assets/' || evt.Meta.http_path startsWith '/api/timeline/' || evt.Meta.http_path startsWith '/api/people/' || evt.Meta.http_path startsWith '/api/sync/')"
+          ];
+        };
+      }
+    ];
   };
 }
