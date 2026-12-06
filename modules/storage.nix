@@ -1,42 +1,12 @@
 { config, lib, pkgs, ... }:
 
 let
-  # Keyfile stored on the 1 TB NVMe for unattended Stage 2 LUKS2 unlock.
-  # Protects against HDD RMA/disposal; keep an offline backup in a password manager.
-  hddKeyFile = "/etc/keys/hdd.key";
-
-  # Data drives pooled under /mnt/data via MergerFS and protected by SnapRAID.
-  # To expand further, prepare new drives as LUKS-DATA4/DATA4, ... and append here.
-  dataDisks = [
-    {
-      name = "d1";
-      mapper = "crypt_data1";
-      partLabel = "LUKS-DATA1";
-      mountPoint = "/mnt/disk1";
-    }
-    {
-      name = "d2";
-      mapper = "crypt_data2";
-      partLabel = "LUKS-DATA2";
-      mountPoint = "/mnt/disk2";
-    }
-    {
-      name = "d3";
-      mapper = "crypt_data3";
-      partLabel = "LUKS-DATA3";
-      mountPoint = "/mnt/disk3";
-    }
-  ];
-
-  # Parity drive(s) for SnapRAID (never included in the MergerFS pool).
-  parityDisks = [
-    {
-      mapper = "crypt_parity1";
-      partLabel = "LUKS-PARITY1";
-      mountPoint = "/mnt/parity1";
-      parityFile = "/mnt/parity1/snapraid.parity";
-    }
-  ];
+  cfg = config.younix.storage;
+  hddKeyFile = cfg.keyFile;
+  dataDisks = cfg.dataDisks;
+  parityDisks = cfg.parityDisks;
+  maxDeletedFiles = cfg.maxDeletedFiles;
+  hddSpindownSeconds = cfg.spindownSeconds;
 
   allDisks = parityDisks ++ dataDisks;
   allMountPoints = map (d: d.mountPoint) allDisks;
@@ -207,13 +177,6 @@ let
         cmd_restore(sys.argv[2] if len(sys.argv) > 2 else "/mnt/data")
   '';
 
-  # Abort automated nightly `snapraid sync` if more than this many files were
-  # removed since the last sync, protecting parity against accidental mass deletion.
-  maxDeletedFiles = 100;
-
-  # Spin down idle array HDDs after 30 minutes of zero block I/O.
-  hddSpindownSeconds = 1800;
-
   # Resolve each array disk's stable PARTLABEL to its parent whole-disk name (e.g. sda)
   # and exec hd-idle targeting only those HDDs (`-i 0` leaves NVMe SSDs and USB drives untouched).
   hdIdleStartScript = pkgs.writeShellScript "younix-hd-idle" ''
@@ -335,6 +298,53 @@ let
   '';
 in
 {
+  options.younix.storage = {
+    keyFile = lib.mkOption {
+      type = lib.types.str;
+      default = "/etc/keys/hdd.key";
+      description = "Path to the LUKS2 keyfile on the NVMe for unattended Stage 2 HDD unlock.";
+    };
+
+    maxDeletedFiles = lib.mkOption {
+      type = lib.types.int;
+      default = 100;
+      description = "Abort automated nightly SnapRAID sync if more than this many files were deleted.";
+    };
+
+    spindownSeconds = lib.mkOption {
+      type = lib.types.int;
+      default = 1800;
+      description = "Idle seconds before hd-idle puts array HDDs into ATA standby.";
+    };
+
+    dataDisks = lib.mkOption {
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          name = lib.mkOption { type = lib.types.str; description = "SnapRAID data disk name (e.g. d1)."; };
+          mapper = lib.mkOption { type = lib.types.str; description = "LUKS dm-crypt mapper name (e.g. crypt_data1)."; };
+          partLabel = lib.mkOption { type = lib.types.str; description = "GPT PARTLABEL (e.g. LUKS-DATA1)."; };
+          mountPoint = lib.mkOption { type = lib.types.str; description = "Mount point (e.g. /mnt/disk1)."; };
+        };
+      });
+      default = [ ];
+      description = "Data drives pooled under /mnt/data via MergerFS and protected by SnapRAID.";
+    };
+
+    parityDisks = lib.mkOption {
+      type = lib.types.listOf (lib.types.submodule {
+        options = {
+          mapper = lib.mkOption { type = lib.types.str; description = "LUKS dm-crypt mapper name (e.g. crypt_parity1)."; };
+          partLabel = lib.mkOption { type = lib.types.str; description = "GPT PARTLABEL (e.g. LUKS-PARITY1)."; };
+          mountPoint = lib.mkOption { type = lib.types.str; description = "Mount point (e.g. /mnt/parity1)."; };
+          parityFile = lib.mkOption { type = lib.types.str; description = "SnapRAID parity file path."; };
+        };
+      });
+      default = [ ];
+      description = "Parity drive(s) for SnapRAID (excluded from MergerFS pool).";
+    };
+  };
+
+  config = {
   # LUKS2, MergerFS & SnapRAID packages + FUSE support
   programs.fuse.userAllowOther = true;
   system.fsPackages = [ pkgs.mergerfs ];
@@ -492,5 +502,6 @@ in
       Restart = "on-failure";
       RestartSec = "10s";
     };
+  };
   };
 }

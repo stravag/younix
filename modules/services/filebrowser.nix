@@ -157,8 +157,8 @@ in
     };
   };
 
-  # Expose FileBrowser Quantum over HTTPS at https://files.<domain> via Caddy (LAN + tailscale0).
-  younix.proxy.routes.files = {
+  # Register FileBrowser Quantum HTTPS route (https://files.<domain>, private LAN + Tailscale).
+  younix.access.routes.files = {
     upstream = "${host}:${toString port}";
   };
 }

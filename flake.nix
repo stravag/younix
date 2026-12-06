@@ -35,10 +35,7 @@
           ./modules/backups.nix
           ./modules/alerts.nix
           ./modules/samba.nix
-          ./modules/remote-access.nix
-          ./modules/proxy.nix
-          ./modules/ddns.nix
-          ./modules/crowdsec.nix
+          ./modules/access
           ./modules/services/jellyfin.nix
           ./modules/services/arr.nix
           ./modules/services/immich.nix

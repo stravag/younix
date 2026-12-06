@@ -1,58 +1,8 @@
 { config, lib, pkgs, ... }:
 
 let
-  # ---------------------------------------------------------------------------
-  # 1. Samba users & their share permissions
-  #
-  # - Each user listed here gets a Samba login whose password is read from
-  #   `secrets/secrets.yaml` as nested YAML (`samba_passwords: { <username>: ... }`).
-  # - `shares` explicitly lists which shared folders this user can read & write
-  #   (maps directly to Unix group membership).
-  # - `personalShare = true` creates a private `/mnt/data/users/<username>`
-  #   share accessible only by that user (`0700` dirs / `0600` files).
-  #
-  # To add a family member later:
-  #   1. Define their NixOS account in `hosts/younix/configuration.nix`.
-  #   2. Add `<name>: <password>` under `samba_passwords:` via `sops secrets/secrets.yaml`.
-  #   3. Add an entry for them below.
-  # ---------------------------------------------------------------------------
-  sambaUsers = {
-    ranil = {
-      shares = [ "media" "photos" "share" "inbox" ];
-      personalShare = false;
-    };
-    # Example:
-    # alice = {
-    #   shares = [ "media" "photos" ];
-    #   personalShare = true;
-    # };
-  };
-
-  # ---------------------------------------------------------------------------
-  # 2. Shared folders
-  #
-  # Each share name doubles as its Unix group name (e.g. `media` -> group `media`).
-  # Any user whose `shares` list above includes a folder gets full read/write
-  # access, and future services (Jellyfin, Immich) can join the same group.
-  # ---------------------------------------------------------------------------
-  sharedFolders = {
-    media = {
-      path = "/mnt/data/media";
-      comment = "Movies, TV, and music";
-    };
-    photos = {
-      path = "/mnt/data/photos";
-      comment = "Photo library";
-    };
-    share = {
-      path = "/mnt/data/share";
-      comment = "Arbitrary stuff";
-    };
-    inbox = {
-      path = "/var/lib/paperless-inbox/consume";
-      comment = "Paperless-ngx document inbox";
-    };
-  };
+  sambaUsers = config.younix.samba.users;
+  sharedFolders = config.younix.samba.shares;
 
   personalUsers = lib.filterAttrs (_: cfg: cfg.personalShare or false) sambaUsers;
 
@@ -169,12 +119,52 @@ let
   '';
 in
 {
-  # Catch typos in `sambaUsers.<user>.shares` at evaluation time
+  options.younix.samba = {
+    users = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          shares = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "Shared folder names this user can read & write (maps to Unix groups).";
+          };
+          personalShare = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Create a private /mnt/data/users/<username> share (0700/0600).";
+          };
+        };
+      });
+      default = { };
+      description = "Declarative Samba user logins & share permissions (configured in hosts/younix/server.nix).";
+    };
+
+    shares = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          path = lib.mkOption {
+            type = lib.types.str;
+            description = "Absolute path to the shared directory.";
+          };
+          comment = lib.mkOption {
+            type = lib.types.str;
+            default = "";
+            description = "Human-readable share description shown in Finder/Explorer.";
+          };
+        };
+      });
+      default = { };
+      description = "Declarative Samba shared folders; each key doubles as its Unix group name.";
+    };
+  };
+
+  config = {
+  # Catch typos in `younix.samba.users.<user>.shares` at evaluation time
   assertions = lib.concatLists (
     lib.mapAttrsToList (user: cfg:
       map (share: {
         assertion = builtins.hasAttr share sharedFolders;
-        message = "modules/samba.nix: sambaUsers.${user}.shares references unknown share '${share}'.";
+        message = "modules/samba.nix: younix.samba.users.${user}.shares references unknown share '${share}'.";
       }) cfg.shares
     ) sambaUsers
   );
@@ -297,5 +287,6 @@ in
   systemd.services.samba-smbd = {
     after = [ "mnt-data.mount" "younix-samba-dirs.service" "younix-samba-passwd.service" ];
     wants = [ "mnt-data.mount" "younix-samba-dirs.service" "younix-samba-passwd.service" ];
+  };
   };
 }

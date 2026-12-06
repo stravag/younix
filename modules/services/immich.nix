@@ -305,10 +305,10 @@ in
     };
   };
 
-  # Expose Immich over HTTPS at https://photos.<domain> via Caddy (LAN + tailscale0).
+  # Register Immich HTTPS route (https://photos.<domain>, private by default).
   # Caddy v2 has unlimited request body size, no read/write transport timeout, and
   # automatic WebSocket support by default for large mobile video uploads.
-  younix.proxy.routes.photos = {
+  younix.access.routes.photos = {
     upstream = "127.0.0.1:2283";
   };
 }

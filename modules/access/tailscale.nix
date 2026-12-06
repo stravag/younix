@@ -35,11 +35,11 @@ in
   assertions = [
     {
       assertion = !config.networking.nftables.enable;
-      message = "modules/remote-access.nix: ${tsIface} firewall isolation rules use iptables/ip6tables and must be migrated if networking.nftables.enable is enabled.";
+      message = "modules/access/tailscale.nix: ${tsIface} firewall isolation rules use iptables/ip6tables and must be migrated if networking.nftables.enable is enabled.";
     }
     {
       assertion = !(builtins.elem tsIface config.networking.firewall.trustedInterfaces);
-      message = "modules/remote-access.nix: ${tsIface} must not be in networking.firewall.trustedInterfaces (strict per-port firewall policy).";
+      message = "modules/access/tailscale.nix: ${tsIface} must not be in networking.firewall.trustedInterfaces (strict per-port firewall policy).";
     }
   ];
 
@@ -61,7 +61,7 @@ in
     checkReversePath = "loose";
 
     # Strict allowlist for traffic arriving on tailscale0.
-    # Only SSH is allowed here; modules/proxy.nix adds TCP 443.
+    # Only SSH is allowed here; modules/access/proxy.nix adds TCP 443.
     # LAN services (Samba 445/139, WSDD, Avahi) remain unreachable over Tailscale.
     interfaces.${tsIface}.allowedTCPPorts = [ 22 ];
 

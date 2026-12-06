@@ -39,7 +39,7 @@ in
     }
     {
       assertion = config.services.caddy.enable;
-      message = "modules/services/arr.nix requires modules/proxy.nix (services.caddy.enable = true) for HTTPS routing and sabnzbd host_whitelist.";
+      message = "modules/services/arr.nix requires modules/access/proxy.nix (services.caddy.enable = true) for HTTPS routing and sabnzbd host_whitelist.";
     }
   ];
 
@@ -421,9 +421,9 @@ in
   };
 
   # ---------------------------------------------------------------------------
-  # 6. Caddy HTTPS reverse-proxy routes (LAN + tailscale0, zero public ports)
+  # 6. Caddy HTTPS reverse-proxy routes (private LAN + Tailscale only)
   # ---------------------------------------------------------------------------
-  younix.proxy.routes = {
+  younix.access.routes = {
     sabnzbd.upstream = "127.0.0.1:8080";
     prowlarr.upstream = "127.0.0.1:9696";
     radarr.upstream = "127.0.0.1:7878";

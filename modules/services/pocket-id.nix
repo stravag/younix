@@ -10,7 +10,7 @@ in
   assertions = [
     {
       assertion = config.services.caddy.enable;
-      message = "modules/services/pocket-id.nix requires modules/proxy.nix (services.caddy.enable = true) for HTTPS (required by WebAuthn passkeys).";
+      message = "modules/services/pocket-id.nix requires modules/access/proxy.nix (services.caddy.enable = true) for HTTPS (required by WebAuthn passkeys).";
     }
   ];
 
@@ -85,10 +85,10 @@ in
     };
   };
 
-  # Expose Pocket ID over HTTPS at https://auth.<domain> via Caddy
-  # (public = true allows external Jellyfin OIDC passkey sign-ins via router port 443 + DDNS).
-  younix.proxy.routes.auth = {
+  # Register Pocket ID HTTPS route (https://auth.<domain>).
+  # Passkey-only with signups disabled, vetted for public exposure via hosts/younix/server.nix.
+  younix.access.routes.auth = {
     upstream = "${host}:${toString port}";
-    public = true;
+    allowPublic = true;
   };
 }

@@ -132,7 +132,7 @@ To add one or more new data drives (each must be ≤ the parity drive size):
    sudo chattr +i "/mnt/disk${N}"
    ```
 3. **Register the drive(s) in NixOS:**
-   - Append the new `d<N>` entry to `dataDisks` in `modules/storage.nix` (automatically updates `/etc/crypttab`, ext4 mounts, MergerFS `/mnt/data`, SnapRAID `dataDisks` + `.snapraid.content`, `snapraid-precheck`, `hd-idle`, and `younix-leds`).
+   - Append the new `d<N>` entry to `younix.storage.dataDisks` in `hosts/younix/server.nix` (automatically updates `/etc/crypttab`, ext4 mounts, MergerFS `/mnt/data`, SnapRAID `dataDisks` + `.snapraid.content`, `snapraid-precheck`, `hd-idle`, and `younix-leds`).
    - Add `/mnt/disk<N>__Disk<N>` to `EXTRA_FILESYSTEMS` in `modules/services/beszel.nix`.
    - Test on `testing-younix` first (`sudo comin fetch`), then merge to `main`, run `sudo comin fetch`, and `sudo reboot` once so `/mnt/data` remounts cleanly across all services and unattended boot unlock is verified.
 4. **Sync SnapRAID (and optionally rebalance):**
@@ -444,11 +444,11 @@ password database.
 
 ### Adding a New Share or Family Member
 
-- **New shared folder:** Add an entry under `sharedFolders` in `modules/samba.nix` and include its name in each user's
-  `shares` list under `sambaUsers` (its Unix group, `2770` directory permissions, and `smb.conf` section are created
+- **New shared folder:** Add an entry under `younix.samba.shares` in `hosts/younix/server.nix` and include its name in each user's
+  `shares` list under `younix.samba.users` (its Unix group, `2770` directory permissions, and `smb.conf` section are created
   automatically).
 - **New family member:** Define their NixOS account in `hosts/younix/configuration.nix`, add `samba_passwords.<name>`
-  via `sops secrets/secrets.yaml`, and add them to `sambaUsers` in `modules/samba.nix` (set `personalShare = true` for a
+  via `sops secrets/secrets.yaml`, and add them to `younix.samba.users` in `hosts/younix/server.nix` (set `personalShare = true` for a
   private `/mnt/data/users/<name>` folder).
 
 ### Diagnostics
@@ -470,15 +470,15 @@ ls -ld /mnt/data/media /mnt/data/photos
 
 ## 7. Remote Access (Tailscale)
 
-Remote access is provided by `modules/remote-access.nix` using **Tailscale** (outbound-only WireGuard mesh — zero router
+Remote access is provided by `modules/access/tailscale.nix` using **Tailscale** (outbound-only WireGuard mesh — zero router
 port-forwarding). To minimize the attack surface, `tailscale0` is **not** a trusted interface: a dedicated
-`younix-tailscale-in` firewall chain allows only explicitly allowlisted `tailscale0` ports (`22` for SSH, and `443` once
-`modules/proxy.nix` is deployed) plus ICMP echo, keeping LAN services (Samba `445/139`, WSDD, Avahi) unreachable over
+`younix-tailscale-in` firewall chain allows only explicitly allowlisted `tailscale0` ports (`22` for SSH, and `443` via
+`modules/access/proxy.nix`) plus ICMP echo, keeping LAN services (Samba `445/139`, WSDD, Avahi) unreachable over
 Tailscale.
 
 ### One-Time Enrollment (Interactive, No Auth Keys in Git)
 
-After deploying `modules/remote-access.nix` to `younix`, authenticate interactively once over SSH:
+After deploying `modules/access/tailscale.nix` to `younix`, authenticate interactively once over SSH:
 
 ```bash
 sudo tailscale up --ssh=false --accept-routes=false --accept-dns=false
@@ -526,14 +526,14 @@ sudo ip6tables -L younix-tailscale-in -n -v
 
 ## 8. Reverse Proxy & HTTPS (Caddy + deSEC DNS-01)
 
-`modules/proxy.nix` runs **Caddy** built with `github.com/caddy-dns/desec` to serve all future web apps over HTTPS using
+`modules/access/proxy.nix` runs **Caddy** built with `github.com/caddy-dns/desec` to serve all web apps over HTTPS using
 a single wildcard Let's Encrypt certificate (`*.<domain>`):
 
-- **Fail-closed public/private isolation:** Routes default to `public = false` (restricted via Caddy `remote_ip` to RFC1918 LAN and Tailscale ranges; public internet IPs are aborted). Only services explicitly setting `public = true` (`jellyfin`, `auth`) are served to WAN clients arriving via router port `443`.
+- **Fail-closed public/private isolation:** Routes are private by default (restricted via Caddy `remote_ip` to RFC1918 LAN and Tailscale ranges; public internet IPs are aborted). Only subdomains listed in `younix.access.publicRoutes` in `hosts/younix/server.nix` (whose service modules also opt into `allowPublic = true`) are served to WAN clients arriving via router port `443`.
 - **Private domain & credentials:** Both `caddy.domain` and `caddy.desec_token` live encrypted in `secrets/secrets.yaml`
   and are rendered at runtime into `/run/secrets/rendered/caddy.env`.
 - **Adding a new service route:** Any NixOS service module simply declares
-  `younix.proxy.routes.<subdomain>.upstream = "127.0.0.1:<port>";` (with optional `public = true;` and `extraConfig`) to inherit the wildcard
+  `younix.access.routes.<subdomain>.upstream = "127.0.0.1:<port>";` (with optional `allowPublic = true;` and `extraConfig`) to inherit the wildcard
   TLS cert and security headers automatically.
 
 ### Updating Caddy Secrets
@@ -573,7 +573,7 @@ save
 exit
 ```
 
-- **ACME safety:** Caddy's DNS-01 challenge in `modules/proxy.nix` explicitly queries `1.1.1.1` and `9.9.9.9`, so the
+- **ACME safety:** Caddy's DNS-01 challenge in `modules/access/proxy.nix` explicitly queries `1.1.1.1` and `9.9.9.9`, so the
   local router override never interferes with wildcard certificate renewal.
 - **No secondary external DNS in DHCP:** Keep only `<router-lan-ip>` in DHCP `dns-server`; adding a public secondary DNS
   causes LAN clients to intermittently resolve the Tailscale IP instead of `<younix-lan-ip>`.
@@ -597,8 +597,8 @@ sudo iptables -L nixos-fw -n -v | grep 443
 
 To allow access to **only** `jellyfin.<domain>` and `auth.<domain>` without Tailscale while keeping all other services (`photos`, `docs`, `files`, `status`, `*arr`, `health`) private:
 
-1. **Automated DDNS (`modules/ddns.nix`):** `younix-ddns.timer` runs every 5 minutes, checks your public IPv4 (`checkipv4.dedyn.io`), and updates **only** the `A` records in deSEC for `public = true` routes (`auth`, `jellyfin`). Your wildcard `*` stays pointed at `younix`'s private Tailscale IP, and your EdgeRouter split-horizon DNS keeps LAN traffic local.
-2. **Active Bot Defense (`modules/crowdsec.nix`):** `crowdsec` (LAPI on `127.0.0.1:8082` to avoid SABnzbd on `8080`) ingests `/var/log/caddy/access.log`, Jellyfin logs, and `sshd`, pulls the CrowdSec Community Blocklist via CAPI, whitelists LAN + Tailscale CIDRs, and feeds `crowdsec-firewall-bouncer` (`iptables`) to drop malicious IPs at the kernel firewall.
+1. **Automated DDNS (`modules/access/ddns.nix`):** `younix-ddns.timer` runs every 5 minutes, checks your public IPv4 (`checkipv4.dedyn.io`), and syncs deSEC `A` records strictly with `younix.access.publicRoutes` in `hosts/younix/server.nix` — creating/updating active routes and automatically deleting stale `A` records (`records: []`) when a route is removed so it falls back to `*` (Tailscale). Your EdgeRouter split-horizon DNS keeps LAN traffic local.
+2. **Active Bot Defense (`modules/access/crowdsec.nix`):** Automatically enabled whenever `younix.access.publicRoutes` is non-empty. `crowdsec` (LAPI on `127.0.0.1:8082` to avoid SABnzbd on `8080`) ingests `/var/log/caddy/access.log`, `sshd`, and any service-registered logs (via `younix.access.crowdsec.*`), pulls the CrowdSec Community Blocklist via CAPI, whitelists LAN + Tailscale CIDRs, and feeds `crowdsec-firewall-bouncer` (`iptables`) to drop malicious IPs at the kernel firewall.
 3. **EdgeRouter X SFP Port-Forward (TCP `443` only — never `80`, `22`, `445`, or `8096`):**
    Replace `<wan-if>` (e.g. `eth0` or `pppoe0`), `<router-lan-ip>`, and `<younix-lan-ip>`.
    *(Keep `hairpin-nat enable` so LAN devices with Tailscale Split DNS or browser DoH resolving your WAN IP still forward to Caddy instead of hitting EdgeOS GUI, and bind the EdgeOS GUI strictly to `<router-lan-ip>`.)*
@@ -687,7 +687,7 @@ sudo intel_gpu_top
 - **Network access:** Exposed over HTTPS via Caddy (`https://jellyfin.<your-delegated-subdomain>`) on `tailscale0`, and
   directly on the local LAN via `http://<younix-lan-ip>:8096` (`openFirewall = true`, plus UDP `7359` LAN discovery) for
   non-Tailscale devices like smart TVs. `tailscale0` remains strictly restricted to ports `22` and `443`
-  (`modules/remote-access.nix`).
+  (`modules/access/tailscale.nix`).
 
 ### One-Time First-Run Setup
 

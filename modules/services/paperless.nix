@@ -285,8 +285,8 @@ in
     };
   };
 
-  # Expose Paperless-ngx over HTTPS at https://docs.<domain> via Caddy (LAN + tailscale0).
-  younix.proxy.routes.docs = {
+  # Register Paperless-ngx HTTPS route (https://docs.<domain>, private LAN + Tailscale).
+  younix.access.routes.docs = {
     upstream = "${host}:${toString port}";
   };
 }

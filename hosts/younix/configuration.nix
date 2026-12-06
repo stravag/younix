@@ -3,6 +3,7 @@
 {
   imports = [
     ./hardware-configuration.nix
+    ./server.nix
   ];
 
   # Bootloader (UEFI on the 1 TB NixOS SSD; leaves the internal 128 GB UGOS SSD untouched)
@@ -31,7 +32,7 @@
   time.timeZone = "Europe/Zurich";
   i18n.defaultLocale = "en_US.UTF-8";
 
-  # User accounts (Samba share access & passwords are configured in modules/samba.nix)
+  # User accounts (Samba share access & passwords are configured in hosts/younix/server.nix)
   users.users.ranil = {
     isNormalUser = true;
     description = "Ranil";

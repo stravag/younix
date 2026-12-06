@@ -221,8 +221,8 @@ in
     };
   };
 
-  # Expose Beszel dashboard over HTTPS at https://status.<domain> via Caddy (LAN + tailscale0).
-  younix.proxy.routes.status = {
+  # Register Beszel dashboard HTTPS route (https://status.<domain>, private LAN + Tailscale).
+  younix.access.routes.status = {
     upstream = "${hubHost}:${toString hubPort}";
   };
 }

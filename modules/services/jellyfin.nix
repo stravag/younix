@@ -19,7 +19,7 @@
 
     # Open Jellyfin LAN ports (HTTP 8096 + UDP 7359/1900 LAN discovery) for
     # non-Tailscale home devices such as smart TVs. Tailscale traffic remains
-    # strictly limited to HTTPS (443) via Caddy (enforced by modules/remote-access.nix).
+    # strictly limited to HTTPS (443) via Caddy (enforced by modules/access/tailscale.nix).
     openFirewall = true;
 
     # Store SQLite database, metadata, trickplay images, and transcode temp files
@@ -97,10 +97,31 @@
     };
   };
 
-  # Expose Jellyfin over HTTPS at https://jellyfin.<domain> via Caddy
-  # (public = true allows direct access via router port 443 + deSEC DDNS).
-  younix.proxy.routes.jellyfin = {
-    upstream = "127.0.0.1:8096";
-    public = true;
+  # Ensure Jellyfin log directory is group-traversable/readable for CrowdSec ingestion.
+  systemd.tmpfiles.rules = [
+    "z ${config.services.jellyfin.dataDir} 0750 ${config.services.jellyfin.user} ${config.services.jellyfin.group} -"
+    "z ${config.services.jellyfin.logDir} 0750 ${config.services.jellyfin.user} ${config.services.jellyfin.group} -"
+  ];
+
+  # Register Jellyfin HTTPS route (https://jellyfin.<domain>) and CrowdSec log protection.
+  # Public exposure itself is toggled centrally in hosts/younix/server.nix.
+  younix.access = {
+    routes.jellyfin = {
+      upstream = "127.0.0.1:8096";
+      allowPublic = true;
+    };
+
+    crowdsec = {
+      collections = [ "LePresidente/jellyfin" ];
+      extraGroups = [ config.services.jellyfin.group ];
+      readOnlyPaths = [ config.services.jellyfin.logDir ];
+      afterUnits = [ "jellyfin.service" ];
+      acquisitions = [
+        {
+          filenames = [ "${config.services.jellyfin.logDir}/log_*.log" ];
+          labels.type = "jellyfin";
+        }
+      ];
+    };
   };
 }
