@@ -130,6 +130,9 @@ in
       # Force passkey-only Pocket ID OIDC for public exposure (no password brute-force
       # surface). Local PocketBase superuser at /_/ remains break-glass on LAN/Tailscale only.
       DISABLE_PASSWORD_AUTH = "true";
+      # Use same-tab OIDC redirect instead of a popup window (avoids browser popup blockers;
+      # requires `https://status.<domain>/` in Pocket ID's Beszel OIDC Callback URLs).
+      OAUTH_DISABLE_POPUP = "true";
       # Prevent non-admin Pocket ID users (e.g. Jellyfin guests) from auto-provisioning
       # accounts that could read system metrics and systemd-journal logs.
       USER_CREATION = "false";
