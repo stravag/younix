@@ -27,6 +27,7 @@
     publicRoutes = [
       "auth"     # Pocket ID passkey OIDC (`modules/services/pocket-id.nix`)
       "jellyfin" # Jellyfin media server (`modules/services/jellyfin.nix`)
+      "status"   # Beszel metrics & logs (`modules/services/beszel.nix` — OIDC-only, Break-Glass /_/ LAN+TS only)
       # "photos" # Immich — audit OIDC-only auth & CrowdSec mobile-upload whitelist first
     ];
   };

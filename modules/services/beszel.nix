@@ -127,9 +127,12 @@ in
     host = hubHost;
     port = hubPort;
     environment = {
-      # Auto-provision Beszel users on first Pocket ID OIDC sign-in (local
-      # superuser account remains available at /_/ as break-glass).
-      USER_CREATION = "true";
+      # Force passkey-only Pocket ID OIDC for public exposure (no password brute-force
+      # surface). Local PocketBase superuser at /_/ remains break-glass on LAN/Tailscale only.
+      DISABLE_PASSWORD_AUTH = "true";
+      # Prevent non-admin Pocket ID users (e.g. Jellyfin guests) from auto-provisioning
+      # accounts that could read system metrics and systemd-journal logs.
+      USER_CREATION = "false";
       # Make declaratively provisioned systems visible to all authenticated users.
       SHARE_ALL_SYSTEMS = "true";
     };
@@ -221,8 +224,21 @@ in
     };
   };
 
-  # Register Beszel dashboard HTTPS route (https://status.<domain>, private LAN + Tailscale).
+  # Register Beszel dashboard HTTPS route (https://status.<domain>).
+  # Hardened for public exposure: passkey-only OIDC (DISABLE_PASSWORD_AUTH=true),
+  # USER_CREATION=false, and PocketBase's break-glass /_/ admin UI + _superusers API
+  # restricted strictly to LAN + Tailscale.
   younix.access.routes.status = {
     upstream = "${hubHost}:${toString hubPort}";
+    allowPublic = true;
+    extraConfig = ''
+      @beszel_admin {
+        path /_ /_/* /api/collections/_superusers*
+        not remote_ip private_ranges 100.64.0.0/10 fd7a:115c:a1e0::/48
+      }
+      handle @beszel_admin {
+        abort
+      }
+    '';
   };
 }

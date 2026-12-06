@@ -15,8 +15,8 @@ let
     if builtins.elem name access.publicRoutes then ''
       @${name} host ${name}.{$YOUNIX_DOMAIN:example.invalid}
       handle @${name} {
-        reverse_proxy ${route.upstream}
         ${route.extraConfig}
+        reverse_proxy ${route.upstream}
       }
     '' else ''
       @${name} {
@@ -24,8 +24,8 @@ let
         remote_ip private_ranges 100.64.0.0/10 fd7a:115c:a1e0::/48
       }
       handle @${name} {
-        reverse_proxy ${route.upstream}
         ${route.extraConfig}
+        reverse_proxy ${route.upstream}
       }
     '';
 in
