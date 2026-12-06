@@ -139,8 +139,9 @@ in
       PAPERLESS_TIME_ZONE = "Europe/Zurich";
       PAPERLESS_ENABLE_UPDATE_CHECK = false;
 
-      # Pocket ID OIDC SSO via django-allauth (provider credentials rendered in
-      # paperless.env; local `admin` password login remains enabled as break-glass).
+      # Pocket ID OIDC SSO via django-allauth (provider config rendered in paperless.env
+      # with PAPERLESS_DISABLE_REGULAR_LOGIN=true; for break-glass recovery, temporarily
+      # flip that flag to false and log in with `admin` + `paperless/admin_password`).
       PAPERLESS_APPS = "allauth.socialaccount.providers.openid_connect";
       PAPERLESS_SOCIAL_AUTO_SIGNUP = true;
       PAPERLESS_SOCIAL_ACCOUNT_ALLOW_SIGNUPS = true;
@@ -287,9 +288,9 @@ in
 
   # Register Paperless-ngx HTTPS route (https://docs.<domain>) and CrowdSec whitelist.
   # Hardened for public exposure:
-  # - Regular login is disabled (`PAPERLESS_DISABLE_REGULAR_LOGIN=true`, passkey Pocket ID OIDC)
-  # - Break-glass password endpoints (`/admin/*` Django admin and `/api/token/*` password-to-token
-  #   exchange) are restricted strictly to LAN + Tailscale so bots cannot brute-force `admin`.
+  # - Regular web login is disabled (`PAPERLESS_DISABLE_REGULAR_LOGIN=true`, passkey Pocket ID OIDC)
+  # - `/admin/*` and `/api/token/*` (DRF password-to-token exchange) are restricted strictly
+  #   to LAN + Tailscale so bots cannot probe or brute-force the local `admin` password.
   younix.access = {
     routes.docs = {
       upstream = "${host}:${toString port}";
