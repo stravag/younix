@@ -95,7 +95,7 @@ let
     ++ lib.optionals config.services.postgresqlBackup.enable [ "postgresqlBackup.service" ]
     ++ lib.optionals config.services.samba.enable [ "samba-*.service" ]
     ++ lib.optionals config.services.smartd.enable [ "smartd.service" ]
-    ++ lib.optionals (config.systemd.services ? hd-idle) [ "hd-idle.service" ]
+    ++ lib.optionals (config.younix.storage.dataDisks != [ ]) [ "hd-idle.service" ]
     ++ lib.optionals config.services.snapraid.enable [ "snapraid-*.service" ]
     ++ lib.optionals (config.services.restic.backups != { }) [ "restic-backups-*.service" ]
     ++ lib.optionals config.services.pocket-id.enable [ "pocket-id.service" ]
