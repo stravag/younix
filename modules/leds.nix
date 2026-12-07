@@ -53,7 +53,7 @@ let
 
   # Active front-panel LED controller for the UGREEN DXP4800 Plus:
   #   - Probes the I2C LED MCU (led-ugreen @ 0x3a on Intel SMBus I801)
-  #   - Power LED: steady white when healthy, steady amber if any array mountpoint is missing
+  #   - Power LED: steady white when healthy, bright red if any array mountpoint is missing
   #   - LAN LED: kernel `netdev` trigger bound to whichever NIC has link (solid on link, blinks on RX/TX)
   #   - Disk 1-4 LEDs: maps ata1..ata4 -> disk1..disk4; off for empty bays, white + I/O activity
   #     blinking via kernel `oneshot` trigger for active drives, dim blue for spun-down (standby)
@@ -76,12 +76,13 @@ let
 
     # Brightness (0-255) and RGB colors ("R G B")
     BRIGHTNESS_POWER = 32
+    BRIGHTNESS_POWER_DEGRADED = 128
     BRIGHTNESS_NETDEV = 32
     BRIGHTNESS_DISK_ACTIVE = 32
     BRIGHTNESS_DISK_STANDBY = 32
 
     COLOR_POWER_OK = "255 255 255"
-    COLOR_POWER_DEGRADED = "255 120 0"
+    COLOR_POWER_DEGRADED = "255 0 0"
     COLOR_NETDEV = "255 255 255"
     COLOR_DISK_ACTIVE = "255 255 255"
     COLOR_DISK_STANDBY = "0 180 255"
@@ -175,10 +176,11 @@ let
         if not os.path.isdir(os.path.join(LEDS_DIR, "power")):
             return
         color = COLOR_POWER_DEGRADED if degraded else COLOR_POWER_OK
+        brightness = BRIGHTNESS_POWER_DEGRADED if degraded else BRIGHTNESS_POWER
         write_text(led_path("power", "trigger"), "none")
         write_text(led_path("power", "blink_type"), "none")
         write_text(led_path("power", "color"), color)
-        write_text(led_path("power", "brightness"), BRIGHTNESS_POWER)
+        write_text(led_path("power", "brightness"), brightness)
 
 
     def get_missing_array_mounts():
@@ -357,7 +359,7 @@ let
         while running:
             now = time.monotonic()
 
-            # 1. Power LED: steady white when array is mounted, amber if degraded/unmounted
+            # 1. Power LED: steady white when array is mounted, bright red if degraded/unmounted
             if now - last_array_check >= ARRAY_CHECK_INTERVAL:
                 try:
                     current_missing = get_missing_array_mounts()
@@ -367,7 +369,7 @@ let
                         missing_mounts = current_missing
                         if degraded:
                             print(
-                                f"Power LED: amber (degraded array — unmounted: {', '.join(current_missing)})",
+                                f"Power LED: bright red (degraded array — unmounted: {', '.join(current_missing)})",
                                 flush=True,
                             )
                         else:

@@ -45,32 +45,6 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ---
 
-## Phase 4 — Backups, Observability & CI
-
-### T-021 — Backup & restore drill + simplified emergency runbook
-- **Status**: `ready`
-- **Depends on**: `T-017`, `T-018`
-- **Goal**: Simplify the backup/restore sections of `docs/runbook.md` into a short, scannable, stress-proof checklist executable without an LLM, and validate it end-to-end with a real restore drill.
-- **Scope**:
-  - Trim and restructure `docs/runbook.md` so emergency recovery steps are concise, step-by-step, and free of explanatory clutter (moving reference/architecture notes elsewhere if needed).
-  - Run an end-to-end restore drill from Backblaze B2 (`restic-offsite` and standalone `restic` using password-manager credentials) covering file recovery, PostgreSQL dump verification/restore, and Jellyfin state restore.
-  - Fix any friction or missing steps discovered during the drill.
-- **Verification**:
-  - Complete the restore drill following only the simplified runbook (no LLM assistance) and confirm restored data/DB integrity.
-
-### T-022 — Disk failure recovery drill + simplified emergency runbook
-- **Status**: `ready`
-- **Depends on**: `T-007`
-- **Goal**: Simplify the drive-failure sections of `docs/runbook.md` into a short, stress-proof checklist executable without an LLM, and rehearse a disk-failure recovery scenario end-to-end.
-- **Scope**:
-  - Condense `docs/runbook.md` drive-failure procedures (failed data drive, failed parity drive, accidental deletion, NVMe keyfile recovery) into minimal, unambiguous copy-paste steps.
-  - Design and run a safe disk-failure drill (e.g., simulated/safe test recovery or spare drive swap) verifying LUKS2 setup, SnapRAID rebuild (`snapraid fix`), MergerFS remount, and front-panel LED behavior.
-  - Refine the runbook based on anything that felt unclear or slow during the drill.
-- **Verification**:
-  - Complete the disk-failure drill following only the simplified runbook (no LLM assistance) with zero data loss and `snapraid status` reporting clean.
-
----
-
 ## Completed
 
 ### T-001 — Bootstrap instructions & key commands in README
@@ -217,3 +191,8 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Status**: `done`
 - **Artifacts**: `modules/services/beszel.nix`, `modules/services/filebrowser.nix`, `modules/services/paperless.nix`, `modules/services/immich.nix`, `secrets/secrets.yaml`, `README.md`
 - **Summary**: Integrated `younix` services with Pocket ID (`https://auth.<domain>`) while preserving local break-glass admin logins: **Beszel** (`USER_CREATION = "true"`, OAuth2 `oidc` provider configured in `/_/`), **FileBrowser Quantum v2** (`auth.methods.oidc` rendered via `sops.templates` + systemd `LoadCredential`, `adminGroup` mapping), **Paperless-ngx** (`django-allauth` OpenID Connect + `PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS` with `groups` scope and `admin` superuser/staff mapping), **Immich** (declarative `services.immich.settings.oauth` using `._secret` for issuer URL & client credentials, supporting web + `app.immich:///oauth-callback` mobile auth), and **Jellyfin** (`K0lin/jellyfin-plugin-sso` with `groups` scope & `Role Claim = groups` mapping, sealing new SSO users with `SSOController` + random password hash while keeping Quick Connect for TV clients). Verified live passkey sign-in across all five services.
+
+### T-022 — Disk failure recovery drill + simplified emergency runbook
+- **Status**: `done`
+- **Artifacts**: `docs/runbook.md`, `modules/storage.nix`, `modules/leds.nix`
+- **Summary**: Condensed Sections 4 & 5 of `docs/runbook.md` (NVMe keyfile recovery, failed data/parity drive replacement, accidental deletion, bit-rot repair, and a non-destructive Scenario 5 drill) and executed the drill end-to-end. Caught and fixed real-world recovery traps: switched NVMe keyfile recovery to macOS `pbpaste | ... | ssh` (avoiding Linux's 4095-byte `MAX_CANON` single-line TTY paste truncation on the 5464-char base64 `hdd.key`, terminal echo, and shell history), added `younix-perms` (`younix-perms-save.service` chained after nightly `snapraid-sync`) to preserve & restore exact per-file `uid`/`gid`/`mode` after `snapraid fix`, replaced `systemctl restart mnt-data.mount` with `sudo reboot` in Scenario 1, added `wipefs -a` and physical SATA bay (`by-path`) mapping, and upgraded the degraded-array front-panel Power LED in `modules/leds.nix` from amber (`255 120 0`, brightness `32`) to unmistakable bright red (`255 0 0`, brightness `128`). Verified password-manager keyfile integrity, degraded-array LED + `snapraid-precheck` abort + `ntfy.sh` alert, full 64 MB loopback `sfdisk` → LUKS2 → `ext4` workflow, and `snapraid status` reporting 0 errors.

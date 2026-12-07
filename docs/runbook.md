@@ -183,34 +183,21 @@ sops updatekeys secrets/secrets.yaml
 
 ## 4. Keyfile Recovery (If the 1 TB NVMe Is Reinstalled)
 
-Both `/etc/keys/hdd.key` (LUKS2 HDD encryption) and `/etc/keys/sops.key` (`sops-nix` decryption) live on the 1 TB NVMe
-SSD and are backed up in your password manager. If you ever reinstall NixOS on a replacement NVMe SSD, restore both
-keyfiles from your password manager:
-
-### Restore `/etc/keys/hdd.key` (before unlocking/mounting HDDs)
+Restore `/etc/keys/hdd.key` (LUKS2) and `/etc/keys/sops.key` (`sops-nix`) by piping directly from your Mac clipboard over SSH *(avoids Linux's 4095-byte single-line TTY paste limit, terminal echo, and shell history)*:
 
 ```bash
-sudo install -d -m 0700 /etc/keys
-echo '<BASE64_HDD_KEY_FROM_PASSWORD_MANAGER>' | base64 -d | sudo tee /etc/keys/hdd.key > /dev/null
-sudo chmod 0400 /etc/keys/hdd.key
+# 1. On macOS — copy base64 hdd.key (5464 chars) from password manager, then decode & push to younix (`ls -l` must show 4096 bytes):
+pbpaste | tr -d '[:space:]' | base64 -d | ssh ranil@younix.local \
+  'sudo install -d -m 0700 /etc/keys && sudo tee /etc/keys/hdd.key > /dev/null && sudo chmod 0400 /etc/keys/hdd.key && sudo ls -l /etc/keys/hdd.key'
 
-# Verify size is exactly 4096 bytes, then unlock & mount
-sudo ls -l /etc/keys/hdd.key
+# 2. On macOS — copy full sops age key from password manager, then push to younix:
+pbpaste | ssh ranil@younix.local \
+  'sudo install -m 0600 /dev/null /etc/keys/sops.key && sudo tee /etc/keys/sops.key > /dev/null && sudo chmod 0400 /etc/keys/sops.key'
+
+# 3. On younix — unlock & mount all HDDs, then re-activate sops secrets:
 sudo systemctl start systemd-cryptsetup@crypt_parity1 systemd-cryptsetup@crypt_data1 systemd-cryptsetup@crypt_data2 systemd-cryptsetup@crypt_data3
 sudo systemctl start mnt-parity1.mount mnt-disk1.mount mnt-disk2.mount mnt-disk3.mount mnt-data.mount
-```
-
-### Restore `/etc/keys/sops.key` (for `/run/secrets/*` decryption)
-
-```bash
-sudo install -d -m 0700 /etc/keys
-sudo install -m 0600 /dev/null /etc/keys/sops.key
-sudo tee /etc/keys/sops.key > /dev/null <<'EOF'
-<PASTE_FULL_SOPS_AGE_KEY_FROM_PASSWORD_MANAGER>
-EOF
-sudo chmod 0400 /etc/keys/sops.key
-
-# Re-activate secrets (or reboot)
+findmnt -R /mnt
 sudo /run/current-system/activate
 sudo ls -la /run/secrets/
 ```
@@ -219,58 +206,46 @@ sudo ls -la /run/secrets/
 
 ## 5. Drive Failure and Recovery Runbook
 
-### Step 0 — Identify the Failed Drive
+### Step 0 — Identify the Failed Drive & Pause Sync
 
 ```bash
-# Check front-panel LEDs (a red bay LED = offline or SMART failure on that bay)
+# 1. Pause nightly SnapRAID sync during active recovery (belt-and-suspenders on top of snapraid-precheck)
+sudo systemctl stop snapraid-sync.timer
+
+# 2. Check front-panel LEDs (red bay LED = offline/SMART fault; bright red power LED = missing mount)
 journalctl -u younix-leds -n 30
 
-# Inspect attached disks, mappers, and mount points
-lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,LABEL,MOUNTPOINT
-ls -l /dev/disk/by-partlabel/
+# 3. Map physical SATA bay (ata1..4) -> /dev/sdX -> PARTLABEL (LUKS-PARITY1, LUKS-DATA1..3) -> SERIAL
+lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,PARTLABEL,LABEL,MOUNTPOINT
+ls -l /dev/disk/by-path/*ata* /dev/disk/by-partlabel/LUKS-*
 
-# Check SMART health on SATA drives
+# 4. Check SMART health & kernel I/O errors
 for d in /dev/sd?; do echo "=== $d ==="; sudo smartctl -H "$d"; done
-
-# Check kernel I/O errors
-dmesg -T | grep -iE 'ata|sd[a-z]|ext4|i/o error' | tail -n 40
+dmesg -T | grep -iE 'ata|sd[a-z]|ext4|i/o error' | tail -n 30
 ```
-
-> **Before touching anything:** Pause the nightly SnapRAID sync timer during active recovery so parity is never
-> overwritten while a drive is missing or empty:
-> ```bash
-> sudo systemctl stop snapraid-sync.timer
-> ```
 
 ---
 
 ### Scenario 1: Replacing a Failed Data Drive
 
-Because `modules/storage.nix` uses `PARTLABEL` (`LUKS-DATA1`, `LUKS-DATA2`, `LUKS-DATA3`), **no Git changes are needed**
-when replacing a failed drive with one of equal or larger size *(note: any data drive must remain ≤ the parity drive
-size)*.
+No Git changes needed (`PARTLABEL` stays `LUKS-DATA1..3`). Replacement drive must be **≤ parity drive size**.
 
-In the commands below, adjust `N` (`1`, `2`, or `3`) to match the failed data drive (`d1` → `1`, `d2` → `2`, `d3` →
-`3`).
-
-1. **Power down and physically replace the failed drive:**
+1. **Power down, swap the failed drive, and boot back up:**
    ```bash
    sudo poweroff
    ```
-   Swap the dead drive in its bay and power `younix` back on.
-
-2. **Pause automated sync and identify the new replacement drive:**
+2. **Pause sync and identify the new drive's `/dev/disk/by-id/ata-...` path:**
    ```bash
    sudo systemctl stop snapraid-sync.timer
-   lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,MOUNTPOINT
+   lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,PARTLABEL,MOUNTPOINT
    ls -l /dev/disk/by-id/ata-*
    ```
-
-3. **Partition, encrypt (LUKS2), and format the replacement drive with the same labels:**
+3. **Partition, LUKS2-encrypt, and format** (set `N=1`, `2`, or `3` for `d1`/`d2`/`d3`):
    ```bash
-   N=1  # <-- 1 for d1/DATA1, 2 for d2/DATA2, 3 for d3/DATA3
+   N=1
    NEW_DISK=/dev/disk/by-id/ata-<MODEL_SERIAL_NEW_DRIVE>
 
+   sudo wipefs -a "$NEW_DISK"
    printf "label: gpt\ntype=linux, name=\"LUKS-DATA${N}\"\n" | sudo sfdisk "$NEW_DISK"
    sudo udevadm settle
 
@@ -279,70 +254,48 @@ In the commands below, adjust `N` (`1`, `2`, or `3`) to match the failed data dr
    sudo mkfs.ext4 -m 1 -L "DATA${N}" "/dev/mapper/crypt_data${N}"
    sudo cryptsetup close "crypt_data${N}"
    ```
-
-4. **Unlock and mount the empty replacement drive:**
+4. **Unlock and mount the replacement drive:**
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl start "systemd-cryptsetup@crypt_data${N}"
    sudo systemctl start "mnt-disk${N}.mount"
    findmnt "/mnt/disk${N}"
    ```
-
-5. **Rebuild all files on `dN` from SnapRAID parity:**
+5. **Rebuild files from SnapRAID parity & restore exact original `uid`/`gid`/`mode`** *(run inside `tmux` — may take hours)*:
    ```bash
-   # Preview/recover everything belonging to dN and save a recovery log
    sudo snapraid -d "d${N}" -l /tmp/snapraid-fix.log fix
-   ```
-   *(Depending on how full the 4 TB drive was, this can take several hours—run it inside `tmux` so an SSH disconnect
-   won't interrupt it.)*
-
-6. **Restore exact original Unix ownership & permissions** *(SnapRAID does not store `uid`/`gid`/`mode`; `younix-perms` replays the nightly manifest from `/var/lib/snapraid/permissions.jsonl.zst`)*:
-   ```bash
    sudo younix-perms restore "/mnt/disk${N}"
-   ```
-
-7. **Verify recovered data, refresh MergerFS, and re-enable nightly sync:**
-   ```bash
-   # Verify checksums of every recovered file on dN
    sudo snapraid -d "d${N}" -a check
-
-   # Update SnapRAID content files with the new drive's filesystem UUID
+   ```
+6. **Commit new filesystem UUID, re-enable timer, and reboot** *(cleanly remounts MergerFS + verifies unattended boot unlock)*:
+   ```bash
    sudo snapraid sync
    sudo snapraid status
-
-   # Remount MergerFS so /mnt/data picks up the restored drive cleanly
-   sudo systemctl restart mnt-data.mount
-
-   # Re-enable nightly sync timer
    sudo systemctl start snapraid-sync.timer
+   sudo reboot
    ```
 
 ---
 
 ### Scenario 2: Replacing a Failed Parity Drive
 
-A parity drive failure loses **zero user data**—your files remain intact on the data drives, you just have no parity
-redundancy until the replacement is synced.
+Zero user data is lost. Replacement drive must be **≥ largest data drive**.
 
-> **Important:** The replacement parity drive must be **at least as large as your largest data drive**.
-
-1. **Power down and physically replace the parity drive:**
+1. **Power down, swap the failed parity drive, and boot back up:**
    ```bash
    sudo poweroff
    ```
-   Swap the dead drive and power `younix` back on.
-
-2. **Pause automated sync and identify the new drive:**
+2. **Pause sync and identify the new drive:**
    ```bash
    sudo systemctl stop snapraid-sync.timer
-   lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,MOUNTPOINT
+   lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,PARTLABEL,MOUNTPOINT
    ls -l /dev/disk/by-id/ata-*
    ```
-
-3. **Partition, encrypt (LUKS2), and format as `PARITY1`:**
+3. **Partition, LUKS2-encrypt, and format as `PARITY1`:**
    ```bash
    NEW_PARITY=/dev/disk/by-id/ata-<MODEL_SERIAL_NEW_PARITY>
 
+   sudo wipefs -a "$NEW_PARITY"
    printf 'label: gpt\ntype=linux, name="LUKS-PARITY1"\n' | sudo sfdisk "$NEW_PARITY"
    sudo udevadm settle
 
@@ -351,19 +304,15 @@ redundancy until the replacement is synced.
    sudo mkfs.ext4 -m 0 -T largefile4 -L PARITY1 /dev/mapper/crypt_parity1
    sudo cryptsetup close crypt_parity1
    ```
-
-4. **Unlock, mount, and rebuild parity (run inside `tmux`):**
+4. **Unlock, mount, and rebuild parity** *(run inside `tmux`)*:
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl start systemd-cryptsetup@crypt_parity1
    sudo systemctl start mnt-parity1.mount
    findmnt /mnt/parity1
 
-   # Rebuild parity from scratch across all data drives
    sudo snapraid --force-full sync
    sudo snapraid status
-
-   # Re-enable nightly sync timer
    sudo systemctl start snapraid-sync.timer
    ```
 
@@ -377,40 +326,27 @@ As long as `snapraid sync` has **not** run since the deletion:
 # 1. Inspect deleted/missing files
 sudo snapraid diff
 
-# 2. Restore ALL deleted/missing files across the array:
+# 2. Restore ALL deleted files (or pass `-f /share/Arzt/` for a specific folder/file)
 sudo snapraid fix -m
-#    Or restore only a specific folder or file (path relative to disk root):
-#    sudo snapraid -f /share/Arzt/ fix
 
-# 3. Restore exact original uid/gid/mode from the nightly SnapRAID permissions manifest:
-sudo younix-perms restore "/mnt/data/share/Arzt"
-#    (or pass `/mnt/data` to check/restore the entire pool)
+# 3. Restore exact original uid/gid/mode from the nightly SnapRAID permissions manifest
+sudo younix-perms restore /mnt/data
 ```
 
-*(If nightly `snapraid sync` already committed the deletion, restore the file from your offsite `restic` backup —
-see [Section 12: Backups & Disaster Recovery](#12-backups-and-disaster-recovery).)*
+*(If nightly `snapraid sync` already committed the deletion, restore from Backblaze B2 — see [12.1 Restore a File or Folder](#121-restore-a-file-or-folder-on-younix).)*
 
 ---
 
-### Scenario 4 — Repairing Silent Bit-Rot Detected by `snapraid scrub`
-
-If `sudo snapraid status` or `journalctl -u snapraid-scrub` reports bad/corrupted blocks:
+### Scenario 4: Repairing Silent Bit-Rot Detected by `snapraid scrub`
 
 ```bash
-# Inspect status and affected files
 sudo snapraid status
-
-# Repair only the damaged blocks/files from parity
 sudo snapraid -e fix
-
-# Re-scrub the previously bad blocks to confirm they are clean
 sudo snapraid -p bad scrub
 sudo snapraid status
 ```
 
-If the same drive repeatedly develops bad blocks, check `sudo smartctl -a /dev/sdX`—it is likely beginning to fail and
-should be proactively replaced using [Scenario 1](#scenario-1-replacing-a-failed-data-drive)
-or [Scenario 2](#scenario-2-replacing-a-failed-parity-drive).
+If the same drive repeatedly develops bad blocks, check `sudo smartctl -a /dev/sdX` and replace it using [Scenario 1](#scenario-1-replacing-a-failed-data-drive) or [Scenario 2](#scenario-2-replacing-a-failed-parity-drive).
 
 ---
 
@@ -858,22 +794,19 @@ sudo systemctl stop immich-server immich-machine-learning \
   paperless-web paperless-task-queue paperless-consumer paperless-scheduler \
   pocket-id
 
-# 2. Pick dump source:
-#    Option A — Local HDD mirror (fastest, from last 03:00):
-DUMP=/mnt/data/backups/postgres/all.sql.zstd
-#    Option B — Pull from Backblaze B2 instead (replace `latest` with snapshot ID if needed):
-#    sudo rm -rf /tmp/pg-restore
-#    sudo restic-offsite restore latest --target /tmp/pg-restore --include /mnt/data/backups/postgres
-#    DUMP=/tmp/pg-restore/mnt/data/backups/postgres/all.sql.zstd
+# 2. Pull from Backblaze B2 (replace `latest` with snapshot ID if needed):
+sudo rm -rf /tmp/pg-restore
+sudo restic-offsite restore latest --target /tmp/pg-restore --include /mnt/data/backups/postgres
+DUMP=/tmp/pg-restore/mnt/data/backups/postgres/all.sql.zstd
 
 # 3. Verify archive integrity before touching PostgreSQL
-zstd -t "$DUMP"
+sudo zstd -t "$DUMP"
 
 # 4. Drop existing app databases so pg_dumpall replays cleanly, then restore
 for db in immich paperless pocket-id; do
   sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE);"
 done
-zstdcat "$DUMP" | sudo -u postgres psql -v ON_ERROR_STOP=0 postgres
+sudo zstdcat "$DUMP" | sudo -u postgres psql -v ON_ERROR_STOP=0 postgres
 
 # 5. Start services back up and clean up
 sudo systemctl start immich-machine-learning immich-server \
@@ -894,14 +827,15 @@ systemctl is-active postgresql immich-server paperless-web pocket-id
 sudo systemctl stop jellyfin
 
 # 2. Restore /var/lib/jellyfin and atomic SQLite snapshots (/var/backup/jellyfin)
-sudo restic-offsite restore latest \
-  --target / \
+sudo restic-offsite restore latest --target / \
   --include /var/lib/jellyfin \
   --include /var/backup/jellyfin
 
 # 3. Remove stale WAL/SHM files and install the consistent SQLite DBs
-sudo rm -f /var/lib/jellyfin/data/*.db-wal /var/lib/jellyfin/data/*.db-shm
-sudo install -m 0644 -o jellyfin -g jellyfin /var/backup/jellyfin/*.db /var/lib/jellyfin/data/
+sudo bash -c '
+  rm -f /var/lib/jellyfin/data/*.db-wal /var/lib/jellyfin/data/*.db-shm
+  install -m 0644 -o jellyfin -g jellyfin /var/backup/jellyfin/*.db /var/lib/jellyfin/data/
+'
 
 # 4. Start Jellyfin and verify
 sudo systemctl start jellyfin
@@ -934,23 +868,24 @@ systemctl is-active jellyfin
    ```
 4. **Install atomic SQLite snapshots & replay PostgreSQL:**
    ```bash
-   # Jellyfin SQLite
-   sudo rm -f /var/lib/jellyfin/data/*.db-wal /var/lib/jellyfin/data/*.db-shm
-   sudo install -m 0644 -o jellyfin -g jellyfin /var/backup/jellyfin/*.db /var/lib/jellyfin/data/
+   # Jellyfin, *arr & Seerr SQLite (run inside `sudo bash -c` so globs inside 0700 dirs expand as root)
+   sudo bash -c '
+     rm -f /var/lib/jellyfin/data/*.db-{wal,shm}
+     install -m 0644 -o jellyfin -g jellyfin /var/backup/jellyfin/*.db /var/lib/jellyfin/data/
 
-   # *arr & Seerr SQLite
-   sudo rm -f /var/lib/radarr/.config/Radarr/*.db-{wal,shm} /var/lib/sonarr/.config/NzbDrone/*.db-{wal,shm} \
-     /var/lib/private/prowlarr/*.db-{wal,shm} /var/lib/private/seerr/db/*.sqlite3-{wal,shm}
-   sudo install -m 0644 -o radarr -g media /var/backup/arr/radarr/*.db /var/lib/radarr/.config/Radarr/
-   sudo install -m 0644 -o sonarr -g media /var/backup/arr/sonarr/*.db /var/lib/sonarr/.config/NzbDrone/
-   sudo install -m 0644 -o root -g root /var/backup/arr/prowlarr/*.db /var/lib/private/prowlarr/
-   sudo install -m 0644 -o root -g root /var/backup/seerr/*.sqlite3 /var/lib/private/seerr/db/
+     rm -f /var/lib/radarr/.config/Radarr/*.db-{wal,shm} /var/lib/sonarr/.config/NzbDrone/*.db-{wal,shm} \
+       /var/lib/private/prowlarr/*.db-{wal,shm} /var/lib/private/seerr/db/*.sqlite3-{wal,shm}
+     install -m 0644 -o radarr -g media /var/backup/arr/radarr/*.db /var/lib/radarr/.config/Radarr/
+     install -m 0644 -o sonarr -g media /var/backup/arr/sonarr/*.db /var/lib/sonarr/.config/NzbDrone/
+     install -m 0644 -o root -g root /var/backup/arr/prowlarr/*.db /var/lib/private/prowlarr/
+     install -m 0644 -o root -g root /var/backup/seerr/*.sqlite3 /var/lib/private/seerr/db/
+   '
 
    # PostgreSQL (Immich, Paperless-ngx, Pocket ID)
    for db in immich paperless pocket-id; do
      sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE);"
    done
-   zstdcat /mnt/data/backups/postgres/all.sql.zstd | sudo -u postgres psql -v ON_ERROR_STOP=0 postgres
+   sudo zstdcat /mnt/data/backups/postgres/all.sql.zstd | sudo -u postgres psql -v ON_ERROR_STOP=0 postgres
    ```
 5. **Reboot & verify:**
    ```bash
@@ -960,67 +895,6 @@ systemctl is-active jellyfin
    tailscale status
    sudo snapraid sync
    ```
-
----
-
-### 12.6 Non-Destructive Restore Drill
-
-Verifies Backblaze B2 backups, PostgreSQL dump integrity, Jellyfin SQLite integrity, and standalone password-manager credentials without touching live data.
-
-```bash
-# Run on younix:
-DRILL=/tmp/restore-drill
-sudo rm -rf "$DRILL"
-
-# 1. File + PostgreSQL + Jellyfin restore from B2 via restic-offsite
-sudo restic-offsite snapshots --latest 3
-sudo restic-offsite restore latest --target "$DRILL" \
-  --include /mnt/data/backups/postgres \
-  --include /var/backup/jellyfin \
-  --include /var/lib/jellyfin/config
-
-# 2. Verify PostgreSQL dump integrity & confirm all 3 databases are present
-zstd -t "$DRILL/mnt/data/backups/postgres/all.sql.zstd"
-zstdcat "$DRILL/mnt/data/backups/postgres/all.sql.zstd" | grep -E '^CREATE DATABASE '
-
-# 3. Verify Jellyfin SQLite databases & config files
-ls -la "$DRILL/var/lib/jellyfin/config"
-for db in "$DRILL"/var/backup/jellyfin/*.db; do
-  echo "=== $(basename "$db") ==="
-  sqlite3 "$db" "PRAGMA integrity_check;"
-done
-
-# 4. Clean up
-sudo rm -rf "$DRILL"
-```
-
-Then run **[12.2 Standalone Restore](#122-standalone-restore-from-another-machine)** from your Mac (or a separate shell on `younix`) using the credentials from your password manager to verify you can still decrypt B2 backups without `younix`.
-
----
-
-### 12.7 Routine Checks and Backup Reference
-
-```bash
-# Timers & manual runs
-systemctl list-timers 'postgresqlBackup*' 'restic-backups-*'
-sudo systemctl start postgresqlBackup
-sudo systemctl start restic-backups-offsite && journalctl -u restic-backups-offsite -f
-
-# Remote repo status & full pack verification (downloads all packs)
-sudo restic-offsite snapshots
-sudo restic-offsite stats
-sudo restic-offsite check --read-data
-```
-
-- **Retention & checks (`modules/backups.nix`):** `7` daily / `4` weekly / `12` monthly / `3` yearly; nightly `check --with-cache --read-data-subset=500M`; aborts if `/mnt/data` is unmounted.
-- **Rotating Backblaze B2 credentials:** Edit `restic.{repository,password,aws_access_key_id,aws_secret_access_key}` via `sops secrets/secrets.yaml` (bucket must use **Lifecycle: Keep only the last version of the file** and a bucket-scoped Read/Write Application Key), commit/push, and update your password manager copy.
-
-| Backed Up                                                                                                                                  | Excluded (Declarative, Bulk, or Regenerable)                                           |
-| :----------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
-| `/mnt/data/{photos,immich,documents,share}` (+ `/mnt/data/users` if enabled)                                                               | `/mnt/data/media` (bulk movies/TV/music)                                               |
-| `/mnt/data/backups/postgres` (`all.sql.zstd` for Immich, Paperless, Pocket ID)                                                             | `/var/lib/immich/{thumbs,encoded-video}` & live `/var/lib/postgresql`                  |
-| `/var/backup/{jellyfin,arr,seerr}` + `/var/lib/{jellyfin,radarr,sonarr,sabnzbd,paperless,pocket-id}` + `/var/lib/private/{prowlarr,seerr}` | Logs, transcodes, artwork caches (`MediaCover`, `metadata`), live `*.db*`/`*.sqlite3*` |
-| `/var/lib/tailscale`, `/var/lib/caddy`                                                                                                     | NixOS config/packages (rebuilt from GitHub), macOS `.DS_Store` / `._*`                 |
 
 ---
 
@@ -1064,7 +938,7 @@ never waking sleeping HDDs):
 | LED          | Color & Brightness | Pattern                | Meaning                                                                                              |
 | :----------- | :----------------- | :--------------------- | :--------------------------------------------------------------------------------------------------- |
 | **Power**    | White              | Steady                 | System healthy; all configured array mountpoints (`/mnt/data`, `/mnt/disk*`, `/mnt/parity*`) mounted |
-| **Power**    | Amber              | Steady                 | Degraded/unmounted array — one or more configured array mountpoints are missing                      |
+| **Power**    | Bright Red         | Steady                 | Degraded/unmounted array — one or more configured array mountpoints are missing                      |
 | **LAN**      | White              | Solid + blink on RX/TX | Active Ethernet link (`netdev` kernel trigger); off if no NIC has carrier                            |
 | **Disk 1–4** | Off                | Off                    | Empty SATA bay                                                                                       |
 | **Disk 1–4** | White              | Solid + blink on I/O   | Drive healthy and spun up (`active/idle`)                                                            |
