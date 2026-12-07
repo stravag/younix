@@ -14,17 +14,30 @@ in
     }
   ];
 
-  # Encrypted Pocket ID encryption key from secrets/secrets.yaml (`pocket_id.*`).
-  sops.secrets."pocket_id/encryption_key" = {
-    owner = "root";
-    group = "root";
-    mode = "0400";
-    restartUnits = [ "pocket-id.service" ];
-  };
+  # Encrypted Pocket ID encryption key and SMTP relay credentials from
+  # secrets/secrets.yaml (`pocket_id.*`).
+  sops.secrets =
+    let
+      pocketIdSecret = {
+        owner = "root";
+        group = "root";
+        mode = "0400";
+        restartUnits = [ "pocket-id.service" ];
+      };
+    in
+    {
+      "pocket_id/encryption_key" = pocketIdSecret;
+      "pocket_id/smtp_host" = pocketIdSecret;
+      "pocket_id/smtp_port" = pocketIdSecret;
+      "pocket_id/smtp_tls" = pocketIdSecret;
+      "pocket_id/smtp_from" = pocketIdSecret;
+      "pocket_id/smtp_user" = pocketIdSecret;
+      "pocket_id/smtp_password" = pocketIdSecret;
+    };
 
-  # Render APP_URL (using the encrypted Caddy base domain) and ENCRYPTION_KEY
-  # into a root-owned systemd EnvironmentFile so neither the personal domain nor
-  # the encryption key ever appears in this public repository.
+  # Render APP_URL (using the encrypted Caddy base domain), ENCRYPTION_KEY, and
+  # outbound SMTP settings into a root-owned systemd EnvironmentFile so neither
+  # personal domains nor credentials ever appear in this public repository.
   sops.templates."pocket-id.env" = {
     owner = "root";
     group = "root";
@@ -33,6 +46,12 @@ in
     content = ''
       APP_URL=https://auth.${config.sops.placeholder."caddy/domain"}
       ENCRYPTION_KEY=${config.sops.placeholder."pocket_id/encryption_key"}
+      SMTP_HOST=${config.sops.placeholder."pocket_id/smtp_host"}
+      SMTP_PORT=${config.sops.placeholder."pocket_id/smtp_port"}
+      SMTP_TLS=${config.sops.placeholder."pocket_id/smtp_tls"}
+      SMTP_FROM=${config.sops.placeholder."pocket_id/smtp_from"}
+      SMTP_USER=${config.sops.placeholder."pocket_id/smtp_user"}
+      SMTP_PASSWORD=${config.sops.placeholder."pocket_id/smtp_password"}
     '';
   };
 
@@ -68,6 +87,20 @@ in
       ANALYTICS_DISABLED = true;
       VERSION_CHECK_DISABLED = true;
       DB_CONNECTION_STRING = "postgresql:///${dbName}?host=/run/postgresql&user=${dbUser}";
+
+      # Declarative Application Configuration: locks Admin UI App Configuration
+      # so SMTP, signup policy, and email notification toggles are managed via
+      # NixOS + sops-nix rather than database state.
+      UI_CONFIG_DISABLED = true;
+      APP_NAME = "younix";
+      ALLOW_USER_SIGNUPS = "disabled";
+      ALLOW_OWN_ACCOUNT_EDIT = false;
+
+      # Outbound email notifications & one-time access emails (via SMTP_* in pocket-id.env)
+      EMAIL_LOGIN_NOTIFICATION_ENABLED = true;
+      EMAIL_ONE_TIME_ACCESS_AS_ADMIN_ENABLED = true;
+      EMAIL_ONE_TIME_ACCESS_AS_UNAUTHENTICATED_ENABLED = false;
+      EMAIL_API_KEY_EXPIRATION_ENABLED = true;
     };
   };
 

@@ -991,14 +991,18 @@ journalctl -u smartd -n 20
 
 ## 16. Pocket ID OIDC Identity Provider (`auth.<domain>`)
 
-`modules/services/pocket-id.nix` runs native **`services.pocket-id`** (`127.0.0.1:1411`) behind Caddy HTTPS at `https://auth.<domain>` (LAN + Tailscale) backed by the shared NVMe PostgreSQL instance (`pocket-id` database via `/run/postgresql` peer auth, signing keys encrypted in DB). `APP_URL` and `ENCRYPTION_KEY` are injected via `sops-nix` (`/run/secrets/rendered/pocket-id.env`).
+`modules/services/pocket-id.nix` runs native **`services.pocket-id`** (`127.0.0.1:1411`) behind Caddy HTTPS at `https://auth.<domain>` backed by the shared NVMe PostgreSQL instance (`pocket-id` database via `/run/postgresql` peer auth, signing keys encrypted in DB). Application configuration is managed declaratively (`UI_CONFIG_DISABLED = true`), with `APP_URL`, `ENCRYPTION_KEY`, and outbound `SMTP_*` credentials injected via `sops-nix` (`/run/secrets/rendered/pocket-id.env`).
 
 ### One-Time First-Run Bootstrap
 
 1. Open `https://auth.<domain>/setup` from a device on LAN or Tailscale.
 2. Create the initial admin account and register your primary passkey (e.g. iCloud Keychain on Mac/iPhone).
 3. **Immediately register a second passkey** (e.g. password manager, secondary device, or hardware security key) under **My Account → Passkeys** so you cannot lock yourself out.
-4. To onboard family members (before SMTP is configured in `T-032`), create their user under **Users** and generate a **one-time access link** for them to enroll their own passkeys.
+4. To onboard family members, create their user under **Users** and send them a **one-time access email** (or generate a one-time access link) so they can enroll their own passkeys.
+
+### Outbound SMTP & Email Verification
+
+SMTP credentials live encrypted under `pocket_id.smtp_*` in `secrets/secrets.yaml` (`smtp_host`, `smtp_port`, `smtp_tls`, `smtp_from`, `smtp_user`, `smtp_password`). To verify delivery after any SMTP change, open **Administration → Application Configuration → Email** in Pocket ID and click **Send Test Email**.
 
 ### Verification Commands (on `younix`)
 

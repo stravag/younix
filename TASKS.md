@@ -34,7 +34,7 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 ## Phase 3 — Self-Hosted Services
 
 ### T-032 — SMTP email notifications for Pocket ID
-- **Status**: `ready`
+- **Status**: `in-progress`
 - **Depends on**: `T-030`
 - **Goal**: Configure outbound SMTP in `modules/services/pocket-id.nix` (credentials in `secrets/secrets.yaml` via `sops-nix`) so Pocket ID can send login/passkey alerts and one-time access emails instead of relying solely on admin-generated invite links.
 - **Scope**:
