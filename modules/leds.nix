@@ -80,6 +80,7 @@ let
     BRIGHTNESS_NETDEV = 32
     BRIGHTNESS_DISK_ACTIVE = 32
     BRIGHTNESS_DISK_STANDBY = 32
+    BRIGHTNESS_DISK_FAIL = 128
 
     COLOR_POWER_OK = "255 255 255"
     COLOR_POWER_DEGRADED = "255 0 0"
@@ -313,7 +314,7 @@ let
             write_text(led_path(led, "delay_off"), DISK_BLINK_OFF_MS)
             write_text(led_path(led, "invert"), 1)
             write_text(led_path(led, "color"), COLOR_DISK_FAIL)
-            write_text(led_path(led, "brightness"), BRIGHTNESS_DISK_ACTIVE)
+            write_text(led_path(led, "brightness"), BRIGHTNESS_DISK_FAIL)
         elif power == "standby":
             write_text(led_path(led, "trigger"), "none")
             write_text(led_path(led, "blink_type"), "none")
