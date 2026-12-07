@@ -31,20 +31,6 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ---
 
-## Phase 3 — Self-Hosted Services
-
-### T-032 — SMTP email notifications for Pocket ID
-- **Status**: `in-progress`
-- **Depends on**: `T-030`
-- **Goal**: Configure outbound SMTP in `modules/services/pocket-id.nix` (credentials in `secrets/secrets.yaml` via `sops-nix`) so Pocket ID can send login/passkey alerts and one-time access emails instead of relying solely on admin-generated invite links.
-- **Scope**:
-  - Choose an SMTP provider/relay and add encrypted `pocket_id/smtp_*` secrets to `secrets/secrets.yaml`.
-  - Wire `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_TLS` into `sops.templates."pocket-id.env"`.
-- **Verification**:
-  - Send a test email from Pocket ID's Admin UI and confirm delivery.
-
----
-
 ## Completed
 
 ### T-001 — Bootstrap instructions & key commands in README
@@ -196,3 +182,8 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Status**: `done`
 - **Artifacts**: `docs/runbook.md`, `modules/storage.nix`, `modules/leds.nix`
 - **Summary**: Condensed Sections 4 & 5 of `docs/runbook.md` (NVMe keyfile recovery, failed data/parity drive replacement, accidental deletion, bit-rot repair, and a non-destructive Scenario 5 drill) and executed the drill end-to-end. Caught and fixed real-world recovery traps: switched NVMe keyfile recovery to macOS `pbpaste | ... | ssh` (avoiding Linux's 4095-byte `MAX_CANON` single-line TTY paste truncation on the 5464-char base64 `hdd.key`, terminal echo, and shell history), added `younix-perms` (`younix-perms-save.service` chained after nightly `snapraid-sync`) to preserve & restore exact per-file `uid`/`gid`/`mode` after `snapraid fix`, replaced `systemctl restart mnt-data.mount` with `sudo reboot` in Scenario 1, added `wipefs -a` and physical SATA bay (`by-path`) mapping, and upgraded the degraded-array front-panel Power LED in `modules/leds.nix` from amber (`255 120 0`, brightness `32`) to unmistakable bright red (`255 0 0`, brightness `128`). Verified password-manager keyfile integrity, degraded-array LED + `snapraid-precheck` abort + `ntfy.sh` alert, full 64 MB loopback `sfdisk` → LUKS2 → `ext4` workflow, and `snapraid status` reporting 0 errors.
+
+### T-032 — SMTP email notifications for Pocket ID
+- **Status**: `done`
+- **Artifacts**: `modules/services/pocket-id.nix`, `secrets/secrets.yaml`, `docs/runbook.md`
+- **Summary**: Configured declarative outbound SMTP for Pocket ID via Metanet (`SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` encrypted in `secrets/secrets.yaml` under `pocket_id.smtp_*` and rendered into `sops.templates."pocket-id.env"`). Enabled `UI_CONFIG_DISABLED = true` with declarative `APP_NAME = "younix"`, `ALLOW_USER_SIGNUPS = "disabled"`, `ALLOW_OWN_ACCOUNT_EDIT = false`, and email notifications/one-time access toggles (`EMAIL_LOGIN_NOTIFICATION_ENABLED`, `EMAIL_ONE_TIME_ACCESS_AS_ADMIN_ENABLED`, `EMAIL_ONE_TIME_ACCESS_AS_UNAUTHENTICATED_ENABLED`, `EMAIL_API_KEY_EXPIRATION_ENABLED`). Verified live test email delivery from Pocket ID's Admin UI.
