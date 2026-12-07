@@ -2,6 +2,8 @@
 
 GitOps-managed NixOS configuration for a **UGREEN NASync DXP4800 Plus**.
 
+![younix](https://healthchecks.io/b/3/916247a4-633c-4b9d-898b-a4a9c5bdbd82.svg)
+
 ## Guides
 
 - **[Bootstrap Guide](docs/bootstrap.md)** — One-time setup from scratch: installing NixOS onto the 1 TB NVMe SSD (leaving the factory 128 GB UGOS SSD untouched) and initializing the LUKS2 + MergerFS + SnapRAID HDD array.
