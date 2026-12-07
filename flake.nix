@@ -34,6 +34,7 @@
           ./modules/storage.nix
           ./modules/backups.nix
           ./modules/alerts.nix
+          ./modules/uptime.nix
           ./modules/samba.nix
           ./modules/access
           ./modules/services/jellyfin.nix

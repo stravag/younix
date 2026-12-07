@@ -1137,3 +1137,40 @@ journalctl -u pocket-id -n 40
 DOMAIN="$(sudo cat /run/secrets/caddy/domain)"
 curl -fsS "https://auth.${DOMAIN}/.well-known/openid-configuration" | head -c 300; echo
 ```
+
+---
+
+## 17. External Uptime Monitoring (Healthchecks.io → `ntfy.sh`)
+
+`modules/uptime.nix` runs a standby-safe local health check (`younix-healthcheck`) every 5 minutes via `younix-uptime.timer` and pings **Healthchecks.io**. Because Healthchecks.io lives outside `younix`, it alerts via `ntfy.sh` both when a local check fails (active `/fail` ping with diagnostic details) and when `younix` loses power, freezes, or loses internet (missed heartbeat).
+
+What `younix-healthcheck` verifies (without waking sleeping HDDs):
+- **Array mounts**: checks `/mnt/data` and all configured parity/data mounts via `/proc/self/mountinfo` (kernel memory only).
+- **Core systemd services**: checks all enabled infrastructure and app units (`caddy`, `tailscaled`, `comin`, `postgresql`, `smartd`, `crowdsec`, `samba-smbd`, `pocket-id`, `jellyfin`, `immich-server`, `paperless-web`, `beszel-hub`, `beszel-agent`, `filebrowser-quantum`).
+- **Caddy HTTPS + TLS**: probes `https://health.<domain>` via `127.0.0.1` to confirm Caddy is serving valid TLS.
+- **Root NVMe usage**: fails if `/` reaches `90%` (never queries `/mnt/*` HDDs).
+
+### One-Time Setup (Healthchecks.io + `sops-nix`)
+
+1. Create a check in [Healthchecks.io](https://healthchecks.io/) named `younix` with **Period = 5 minutes** and **Grace Time = 5 minutes**.
+2. Under **Integrations**, add **ntfy** pointing at your `ntfy.sh` topic (and optional access token) and attach it to the `younix` check.
+3. Add the check's ping URL to `secrets/secrets.yaml` on macOS (`sops secrets/secrets.yaml`):
+
+```yaml
+healthchecks:
+  ping_url: https://hc-ping.com/<your-check-uuid>
+```
+
+### Verification Commands (on `younix`)
+
+```bash
+# Run local health checks without pinging Healthchecks.io
+sudo younix-healthcheck --dry-run
+
+# Trigger a live check + heartbeat ping immediately
+sudo systemctl start younix-uptime.service
+journalctl -u younix-uptime -n 20
+
+# Confirm timer schedule
+systemctl list-timers younix-uptime.timer
+```
