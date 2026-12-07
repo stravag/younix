@@ -31,6 +31,26 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ---
 
+## Planned
+
+### T-033 — Backup & parity freshness checks (`younix-healthcheck`)
+- **Status**: `ready`
+- **Depends on**: `T-007`, `T-017`, `T-018` (all `done`)
+- **Scope**: `modules/uptime.nix`, `modules/backups.nix`, `modules/storage.nix`, `docs/runbook.md`
+- **Goal**: Catch silent timer skips or stalled nightly jobs (which `OnFailure` alerts alone miss) by checking in `younix-healthcheck` that critical backup and parity jobs completed successfully within a configurable max age (default `36h`), reporting stale jobs to Healthchecks.io.
+- **Tasks**:
+  - [ ] Write reboot-safe NVMe timestamp markers (e.g. under `/var/lib/younix-freshness/<job>`) via `ExecStartPost` on successful completion of `postgresqlBackup.service`, `restic-backups-offsite.service`, and `snapraid-sync.service` (systemd `ExecMainExitTimestamp` resets on reboot, so NVMe stamp files keep checks accurate across reboots without touching HDDs).
+  - [ ] Add declarative freshness-check options to `modules/uptime.nix` (e.g. `younix.uptime.maxBackupAgeHours = 36`), dynamically enabled for whichever of PostgreSQL backup, `restic` offsite backup, and SnapRAID sync are configured.
+  - [ ] Extend `younix-healthcheck` to verify each marker's age without accessing `/mnt/*` (100% HDD standby-safe) and include freshness status in the Healthchecks.io summary payload (listing exact job name + age on failure).
+  - [ ] Seed initial stamp files (or handle first-deploy cleanly) so deploying doesn't immediately false-alarm before the next `03:00–04:00` window.
+- **Verification**:
+  - [ ] `nix flake check` passes.
+  - [ ] `younix-healthcheck --dry-run` reports healthy with fresh markers.
+  - [ ] Backdating a marker (`touch -d '40 hours ago' ...`) causes `younix-healthcheck --dry-run` to fail with the stale job name and age.
+  - [ ] `sudo hdparm -C /dev/sd*` confirms sleeping HDDs remain in `standby` after running `younix-healthcheck --dry-run`.
+
+---
+
 ## Completed
 
 ### T-001 — Bootstrap instructions & key commands in README

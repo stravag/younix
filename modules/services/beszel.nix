@@ -79,6 +79,40 @@ let
     exec ${pkgs.smartmontools}/bin/smartctl "''${args[@]}"
   '';
 
+  # Filter Beszel's Services table & journald log viewer to core daemons, apps,
+  # and storage/backup jobs (derived dynamically from enabled NixOS services)
+  # instead of listing every low-level NixOS/systemd unit.
+  servicePatterns =
+    lib.optionals config.networking.firewall.enable [ "firewall.service" ]
+    ++ lib.optionals config.services.openssh.enable [ "sshd.service" ]
+    ++ lib.optionals config.services.avahi.enable [ "avahi-daemon.service" ]
+    ++ lib.optionals config.services.caddy.enable [ "caddy.service" ]
+    ++ lib.optionals config.services.tailscale.enable [ "tailscaled.service" ]
+    ++ lib.optionals config.younix.access.crowdsec.enable [ "crowdsec*.service" ]
+    ++ lib.optionals config.services.comin.enable [ "comin.service" ]
+    ++ lib.optionals config.services.postgresql.enable [ "postgresql.service" ]
+    ++ lib.optionals (lib.any (s: s.enable) (lib.attrValues config.services.redis.servers)) [ "redis-*.service" ]
+    ++ lib.optionals config.services.postgresqlBackup.enable [ "postgresqlBackup.service" ]
+    ++ lib.optionals config.services.samba.enable [ "samba-*.service" ]
+    ++ lib.optionals config.services.smartd.enable [ "smartd.service" ]
+    ++ lib.optionals (config.systemd.services ? hd-idle) [ "hd-idle.service" ]
+    ++ lib.optionals config.services.snapraid.enable [ "snapraid-*.service" ]
+    ++ lib.optionals (config.services.restic.backups != { }) [ "restic-backups-*.service" ]
+    ++ lib.optionals config.services.pocket-id.enable [ "pocket-id.service" ]
+    ++ lib.optionals config.services.jellyfin.enable [ "jellyfin.service" ]
+    ++ lib.optionals config.services.immich.enable [ "immich-*.service" ]
+    ++ lib.optionals config.services.paperless.enable [ "paperless-*.service" ]
+    ++ lib.optionals (config.younix.access.routes ? files) [ "filebrowser-quantum.service" ]
+    ++ lib.optionals config.services.sabnzbd.enable [ "sabnzbd.service" ]
+    ++ lib.optionals config.services.prowlarr.enable [ "prowlarr.service" ]
+    ++ lib.optionals config.services.radarr.enable [ "radarr.service" ]
+    ++ lib.optionals config.services.sonarr.enable [ "sonarr.service" ]
+    ++ lib.optionals config.services.seerr.enable [ "seerr.service" ]
+    ++ [
+      "beszel-*.service"
+      "younix-*.service"
+    ];
+
   # Wait for beszel-hub to generate its local Ed25519 keypair under /var/lib/beszel-hub
   # and write KEY="<pubkey>" into /run/beszel-agent/hub.env so the local agent pairs
   # automatically without manual key copy-pasting or committing keys to git.
@@ -181,6 +215,7 @@ in
       # Monitor the MergerFS pool and individual array drives alongside NVMe root.
       # statfs() reads cached superblock metadata and does not wake sleeping HDDs.
       EXTRA_FILESYSTEMS = "/mnt/data__DataPool,/mnt/disk1__Disk1,/mnt/disk2__Disk2,/mnt/disk3__Disk3,/mnt/parity1__Parity1";
+      SERVICE_PATTERNS = lib.concatStringsSep "," servicePatterns;
       SMART_INTERVAL = "1h";
     };
   };
