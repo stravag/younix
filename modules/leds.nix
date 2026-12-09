@@ -53,10 +53,10 @@ let
 
   # Active front-panel LED controller for the UGREEN DXP4800 Plus:
   #   - Probes the I2C LED MCU (led-ugreen @ 0x3a on Intel SMBus I801)
-  #   - Power LED: steady white when healthy, bright red if any array mountpoint is missing
+  #   - Power LED: steady green when healthy, bright red if any array mountpoint is missing
   #   - LAN LED: kernel `netdev` trigger bound to whichever NIC has link (solid on link, blinks on RX/TX)
-  #   - Disk 1-4 LEDs: maps ata1..ata4 -> disk1..disk4; off for empty bays, white + I/O activity
-  #     blinking via kernel `oneshot` trigger for active drives, dim blue for spun-down (standby)
+  #   - Disk 1-4 LEDs: maps ata1..ata4 -> disk1..disk4; off for empty bays, green + I/O activity
+  #     blinking via kernel `oneshot` trigger for active drives, blue for spun-down (standby)
   #     drives (via standby-safe `hdparm -C`), red on offline / SMART failure.
   ledControlScript = pkgs.writeScript "younix-leds" ''
     #!${pkgs.python3}/bin/python3
@@ -79,14 +79,14 @@ let
     BRIGHTNESS_POWER_DEGRADED = 128
     BRIGHTNESS_NETDEV = 32
     BRIGHTNESS_DISK_ACTIVE = 32
-    BRIGHTNESS_DISK_STANDBY = 32
+    BRIGHTNESS_DISK_STANDBY = 64
     BRIGHTNESS_DISK_FAIL = 128
 
-    COLOR_POWER_OK = "255 255 255"
+    COLOR_POWER_OK = "0 255 0"
     COLOR_POWER_DEGRADED = "255 0 0"
-    COLOR_NETDEV = "255 255 255"
-    COLOR_DISK_ACTIVE = "255 255 255"
-    COLOR_DISK_STANDBY = "0 180 255"
+    COLOR_NETDEV = "0 255 0"
+    COLOR_DISK_ACTIVE = "0 255 0"
+    COLOR_DISK_STANDBY = "0 0 255"
     COLOR_DISK_FAIL = "255 0 0"
 
     NETDEV_BLINK_INTERVAL_MS = 150
@@ -360,7 +360,7 @@ let
         while running:
             now = time.monotonic()
 
-            # 1. Power LED: steady white when array is mounted, bright red if degraded/unmounted
+            # 1. Power LED: green when array is mounted, bright red if degraded/unmounted
             if now - last_array_check >= ARRAY_CHECK_INTERVAL:
                 try:
                     current_missing = get_missing_array_mounts()
@@ -374,7 +374,7 @@ let
                                 flush=True,
                             )
                         else:
-                            print("Power LED: steady white (array healthy)", flush=True)
+                            print("Power LED: green (array healthy)", flush=True)
                 except OSError as exc:
                     print(f"Warning: Power LED update failed: {exc}", flush=True)
                 last_array_check = now
