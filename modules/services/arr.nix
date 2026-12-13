@@ -443,7 +443,13 @@ in
         adaptive_searching = true;
         wanted_search_frequency = 24;
         wanted_search_frequency_movie = 24;
-        enabled_providers = [ "opensubtitlescom" ];
+        enabled_providers = [
+          "opensubtitlescom"
+          "podnapisi"
+          "gestdown"
+          "tvsubtitles"
+          "yifysubtitles"
+        ];
       };
       auth = {
         apikey._secret = config.sops.secrets."arr/bazarr_api_key".path;
