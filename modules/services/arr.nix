@@ -436,6 +436,13 @@ in
         chmod_enabled = true;
         chmod = "0660";
         utf8_encode = true;
+        # Protect OpenSubtitles free daily quota and HDD spindown: never spend
+        # downloads upgrading existing subtitles, back off misses, and only run
+        # background wanted searches once per day.
+        upgrade_subs = false;
+        adaptive_searching = true;
+        wanted_search_frequency = 24;
+        wanted_search_frequency_movie = 24;
         enabled_providers = [ "opensubtitlescom" ];
       };
       auth = {
@@ -445,6 +452,15 @@ in
         username._secret = config.sops.secrets."arr/opensubtitles_username".path;
         password._secret = config.sops.secrets."arr/opensubtitles_password".path;
         use_hash = true;
+      };
+      # Automatic audio-based subtitle sync (ffsubsync) for non-exact matches.
+      subsync = {
+        use_subsync = true;
+        max_offset_seconds = 60;
+        use_subsync_threshold = true;
+        subsync_threshold = 90;
+        use_subsync_movie_threshold = true;
+        subsync_movie_threshold = 70;
       };
       sonarr = {
         ip = "127.0.0.1";
@@ -489,8 +505,11 @@ in
     ];
     serviceConfig = {
       UMask = lib.mkForce "0007";
-      MemoryHigh = "256M";
-      MemoryMax = "512M";
+      Nice = 10;
+      IOSchedulingClass = "best-effort";
+      IOSchedulingPriority = 6;
+      MemoryHigh = "512M";
+      MemoryMax = "1G";
     };
   };
 

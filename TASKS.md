@@ -33,23 +33,6 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 
 ## Planned
 
-### T-034 — Subtitle automation (`Bazarr`)
-- **Status**: `in-progress`
-- **Depends on**: `T-028` (`done`)
-- **Scope**: `modules/services/arr.nix`, `modules/backups.nix`
-- **Goal**: Automatically download and sync subtitles for movies and TV shows managed by Radarr and Sonarr.
-- **Tasks**:
-  - [x] Enable native `services.bazarr` in `modules/services/arr.nix` bound to `127.0.0.1:6767` (`group = "media"`, `UMask = 0007`, memory caps `256M`/`512M`, `analytics.enabled = false`).
-  - [x] Declaratively configure Radarr (`127.0.0.1:7878`), Sonarr (`127.0.0.1:8989`), `auth.apikey`, and `opensubtitlescom` provider via `services.bazarr.settings` + `_secret` (`arr/radarr_api_key`, `arr/sonarr_api_key`, `arr/bazarr_api_key`, `arr/opensubtitles_username`, `arr/opensubtitles_password`), plus `use_embedded_subs`, `chmod = "0660"`, `backup.frequency = "Manually"`, and `03:00` daily full-update scheduling aligned with the nightly HDD wake window.
-  - [x] Expose `bazarr.<domain>` via Caddy (`younix.access.routes.bazarr`, private LAN + Tailscale only).
-  - [x] Add Bazarr's SQLite DB (`/var/lib/bazarr/db/bazarr.db` → `/var/backup/arr/bazarr/`) and state directory to offsite `restic` backups in `modules/backups.nix`.
-  - [ ] Add `arr.bazarr_api_key`, `arr.opensubtitles_username`, and `arr.opensubtitles_password` to `secrets/secrets.yaml`, deploy on `younix`, enable Forms auth, and create Language Profiles in the UI.
-- **Verification**:
-  - [ ] `nix flake check` passes.
-  - [ ] `systemctl status bazarr` is active and listening on `127.0.0.1:6767`.
-  - [ ] `https://bazarr.<domain>` loads over LAN/Tailscale and connects to Radarr & Sonarr.
-  - [ ] Downloaded subtitle files in `/mnt/data/media/{movies,shows}` have `media` group ownership and `0660` permissions.
-
 ### T-033 — Backup & parity freshness checks (`younix-healthcheck`)
 - **Status**: `ready`
 - **Depends on**: `T-007`, `T-017`, `T-018` (all `done`)
@@ -224,3 +207,8 @@ Single-source tasklist for building out `younix` (UGREEN NASync DXP4800 Plus run
 - **Status**: `done`
 - **Artifacts**: `modules/services/pocket-id.nix`, `secrets/secrets.yaml`, `docs/runbook.md`
 - **Summary**: Configured declarative outbound SMTP for Pocket ID via Metanet (`SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` encrypted in `secrets/secrets.yaml` under `pocket_id.smtp_*` and rendered into `sops.templates."pocket-id.env"`). Enabled `UI_CONFIG_DISABLED = true` with declarative `APP_NAME = "younix"`, `ALLOW_USER_SIGNUPS = "disabled"`, `ALLOW_OWN_ACCOUNT_EDIT = false`, and email notifications/one-time access toggles (`EMAIL_LOGIN_NOTIFICATION_ENABLED`, `EMAIL_ONE_TIME_ACCESS_AS_ADMIN_ENABLED`, `EMAIL_ONE_TIME_ACCESS_AS_UNAUTHENTICATED_ENABLED`, `EMAIL_API_KEY_EXPIRATION_ENABLED`). Verified live test email delivery from Pocket ID's Admin UI.
+
+### T-034 — Subtitle automation (`Bazarr`)
+- **Status**: `done`
+- **Artifacts**: `modules/services/arr.nix`, `modules/backups.nix`, `secrets/secrets.yaml`
+- **Summary**: Deployed native `services.bazarr` bound to `127.0.0.1:6767` behind Caddy HTTPS (`https://bazarr.<domain>`, private LAN + Tailscale only) with `group = "media"`, `UMask = 0007`, `Nice = 10`, and cgroup memory caps (`512M`/`1G`). Declaratively configured Radarr (`127.0.0.1:7878`), Sonarr (`127.0.0.1:8989`), `auth.apikey`, and `opensubtitlescom` provider via NixOS 26.11's Dynaconf `services.bazarr.settings` + `_secret` (`sops-nix` keys under `arr.*`), alongside `use_embedded_subs`, `chmod = "0660"`, `upgrade_subs = false`, `adaptive_searching = true`, 24h wanted-search intervals, `03:00` daily full-update scheduling, `backup.frequency = "Manually"`, and automatic `ffsubsync` audio synchronization (`max_offset_seconds = 60`, `90%` series / `70%` movie score thresholds). Added atomic online SQLite snapshots (`/var/backup/arr/bazarr/`) and `/var/lib/bazarr` to offsite `restic` backups in `modules/backups.nix`. Verified live Radarr/Sonarr SignalR connectivity, `bazarr:media` `0660` subtitle downloads, and `ffsubsync` audio synchronization.
