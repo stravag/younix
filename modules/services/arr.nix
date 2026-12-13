@@ -59,13 +59,19 @@ in
       owner = "root";
       group = "root";
       mode = "0400";
-      restartUnits = [ "radarr.service" ];
+      restartUnits = [
+        "radarr.service"
+        "bazarr.service"
+      ];
     };
     "arr/sonarr_api_key" = {
       owner = "root";
       group = "root";
       mode = "0400";
-      restartUnits = [ "sonarr.service" ];
+      restartUnits = [
+        "sonarr.service"
+        "bazarr.service"
+      ];
     };
     "arr/prowlarr_api_key" = {
       owner = "root";
@@ -96,6 +102,24 @@ in
       group = "root";
       mode = "0400";
       restartUnits = [ "sabnzbd.service" ];
+    };
+    "arr/bazarr_api_key" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "bazarr.service" ];
+    };
+    "arr/opensubtitles_username" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "bazarr.service" ];
+    };
+    "arr/opensubtitles_password" = {
+      owner = "root";
+      group = "root";
+      mode = "0400";
+      restartUnits = [ "bazarr.service" ];
     };
   };
 
@@ -393,7 +417,86 @@ in
   };
 
   # ---------------------------------------------------------------------------
-  # 5. Seerr — Media discovery & request UI (Jellyfin + Radarr + Sonarr)
+  # 5. Bazarr — Subtitle manager (declaratively wired to Radarr + Sonarr)
+  # ---------------------------------------------------------------------------
+  services.bazarr = {
+    enable = true;
+    group = "media";
+    openFirewall = false;
+    settings = {
+      general = {
+        ip = "127.0.0.1";
+        port = 6767;
+        base_url = "";
+        use_sonarr = true;
+        use_radarr = true;
+        # Respect embedded MKV subtitle tracks before searching external providers.
+        use_embedded_subs = true;
+        # Match Samba / Radarr / Sonarr group-writable `media` permissions (`0660`).
+        chmod_enabled = true;
+        chmod = "0660";
+        utf8_encode = true;
+        auto_update = false;
+        enabled_providers = [ "opensubtitlescom" ];
+      };
+      auth = {
+        apikey._secret = config.sops.secrets."arr/bazarr_api_key".path;
+      };
+      opensubtitlescom = {
+        username._secret = config.sops.secrets."arr/opensubtitles_username".path;
+        password._secret = config.sops.secrets."arr/opensubtitles_password".path;
+        use_hash = true;
+      };
+      sonarr = {
+        ip = "127.0.0.1";
+        port = 8989;
+        base_url = "";
+        ssl = false;
+        apikey._secret = config.sops.secrets."arr/sonarr_api_key".path;
+        only_monitored = true;
+        # Align full disk/library sync with the 03:00–04:00 nightly HDD wake window.
+        full_update = "Daily";
+        full_update_hour = 3;
+      };
+      radarr = {
+        ip = "127.0.0.1";
+        port = 7878;
+        base_url = "";
+        ssl = false;
+        apikey._secret = config.sops.secrets."arr/radarr_api_key".path;
+        only_monitored = true;
+        full_update = "Daily";
+        full_update_hour = 3;
+      };
+      # Nightly atomic SQLite online `.backup` + offsite restic is handled by
+      # modules/backups.nix, so skip redundant in-app backup zip archives.
+      backup.frequency = "Manually";
+      analytics.enabled = false;
+    };
+  };
+
+  systemd.services.bazarr = {
+    after = [
+      "mnt-data.mount"
+      "younix-samba-dirs.service"
+      "radarr.service"
+      "sonarr.service"
+    ];
+    wants = [
+      "mnt-data.mount"
+      "younix-samba-dirs.service"
+      "radarr.service"
+      "sonarr.service"
+    ];
+    serviceConfig = {
+      UMask = lib.mkForce "0007";
+      MemoryHigh = "256M";
+      MemoryMax = "512M";
+    };
+  };
+
+  # ---------------------------------------------------------------------------
+  # 6. Seerr — Media discovery & request UI (Jellyfin + Radarr + Sonarr)
   # ---------------------------------------------------------------------------
   services.seerr = {
     enable = true;
@@ -421,13 +524,14 @@ in
   };
 
   # ---------------------------------------------------------------------------
-  # 6. Caddy HTTPS reverse-proxy routes (private LAN + Tailscale only)
+  # 7. Caddy HTTPS reverse-proxy routes (private LAN + Tailscale only)
   # ---------------------------------------------------------------------------
   younix.access.routes = {
     sabnzbd.upstream = "127.0.0.1:8080";
     prowlarr.upstream = "127.0.0.1:9696";
     radarr.upstream = "127.0.0.1:7878";
     sonarr.upstream = "127.0.0.1:8989";
+    bazarr.upstream = "127.0.0.1:6767";
     requests.upstream = "127.0.0.1:5055";
   };
 }

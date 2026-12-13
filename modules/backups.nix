@@ -10,7 +10,8 @@ let
   hasArrSqliteServices =
     config.services.radarr.enable
     || config.services.sonarr.enable
-    || config.services.prowlarr.enable;
+    || config.services.prowlarr.enable
+    || config.services.bazarr.enable;
 
   arrSqliteSources =
     lib.optional config.services.radarr.enable {
@@ -24,6 +25,10 @@ let
     ++ lib.optional config.services.prowlarr.enable {
       name = "prowlarr";
       dir = "/var/lib/private/prowlarr";
+    }
+    ++ lib.optional config.services.bazarr.enable {
+      name = "bazarr";
+      dir = "${config.services.bazarr.dataDir}/db";
     };
 
   hasPersonalSambaShares = lib.any
@@ -255,6 +260,7 @@ in
       ++ lib.optional config.services.radarr.enable config.services.radarr.dataDir
       ++ lib.optional config.services.sonarr.enable config.services.sonarr.dataDir
       ++ lib.optional config.services.prowlarr.enable "/var/lib/private/prowlarr"
+      ++ lib.optional config.services.bazarr.enable config.services.bazarr.dataDir
       ++ lib.optional config.services.sabnzbd.enable config.services.sabnzbd.stateDir
       ++ lib.optionals config.services.seerr.enable [
         nvmeSeerrBackupDir
@@ -297,6 +303,12 @@ in
       "/var/lib/private/prowlarr/*.db"
       "/var/lib/private/prowlarr/*.db-wal"
       "/var/lib/private/prowlarr/*.db-shm"
+      "/var/lib/bazarr/log"
+      "/var/lib/bazarr/cache"
+      "/var/lib/bazarr/backup"
+      "/var/lib/bazarr/db/*.db"
+      "/var/lib/bazarr/db/*.db-wal"
+      "/var/lib/bazarr/db/*.db-shm"
       "/var/lib/sabnzbd/logs"
       "/var/lib/private/seerr/logs"
       "/var/lib/private/seerr/cache"
