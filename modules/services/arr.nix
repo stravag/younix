@@ -436,7 +436,6 @@ in
         chmod_enabled = true;
         chmod = "0660";
         utf8_encode = true;
-        auto_update = false;
         enabled_providers = [ "opensubtitlescom" ];
       };
       auth = {
