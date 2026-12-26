@@ -963,6 +963,7 @@ sudo hdparm -C /dev/sd?   # verify sleeping drives stay in standby while bay LED
 - **`younix-notify@.service`** — Reusable systemd `OnFailure=younix-notify@%n.service` template unit attaching the failed unit's exit status and last 25 journal lines. Wired to `snapraid-precheck`, `snapraid-sync`, `snapraid-scrub`, `postgresqlBackup`, `younix-postgres-hdd-sync`, `restic-backups-offsite`, `comin`, and `smartd`.
 - **`smartd`** — Executes `younix-smartd-notify` via `-m root -M exec` on S.M.A.R.T. warnings/errors (`urgent` priority).
 - **`comin`** — Runs `younix-comin-notify` via `postBuildCommand` and `postDeploymentCommand`: sends a `high` alert on build/deploy failures (`COMIN_STATUS=failed`), a `default` alert when a successful deployment requires a reboot (`/run/booted-system` vs `/run/current-system` kernel/initrd/modules/params mismatch), and a `low` info notification on normal successful deployments (`COMIN_PHASE=deploy`, `COMIN_STATUS=done`).
+- **`younix-boot-notify.service`** — Runs once after each boot (`network-online.target` + `multi-user.target`) to send a `low` green all-clear notification with the booted kernel and NixOS version (clearing any prior reboot-required warning in the channel), or escalates to `high` if any systemd units failed or `/run/booted-system` differs from `/run/current-system`.
 
 ### Secrets Setup (in `secrets/secrets.yaml` on macOS)
 
