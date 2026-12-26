@@ -264,6 +264,7 @@ NixOS: $nixos_ver"
     if [ "''${#issues[@]}" -eq 0 ]; then
       message="$message
 Status: booted cleanly, all units healthy"
+      printf '%s\n' "$message"
       printf '%s' "$message" | ${younixNotifyBin}/bin/younix-notify \
         --title "$host: booted cleanly ($kernel)" \
         --priority ${lib.escapeShellArg bootAlerts.healthy.priority} \
@@ -279,6 +280,7 @@ Warning: /run/booted-system != /run/current-system"
 Failed units:
 $failed_units"
       fi
+      printf '%s\n' "$message" >&2
       printf '%s' "$message" | ${younixNotifyBin}/bin/younix-notify \
         --title "$host: booted with issues ($kernel)" \
         --priority ${lib.escapeShellArg bootAlerts.degraded.priority} \
