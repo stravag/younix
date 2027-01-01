@@ -1,4 +1,4 @@
-{ ... }:
+{ inputs, ... }:
 
 {
   # GitOps pull-based deployment via comin (https://github.com/nlewo/comin)
@@ -6,6 +6,8 @@
   #
   # Tip: Push to a `testing-younix` branch to test changes safely (`switch-to-configuration test`,
   # which reverts automatically on reboot if anything breaks).
+  nixpkgs.overlays = [ inputs.comin.overlays.default ];
+
   services.comin = {
     enable = true;
     remotes = [
